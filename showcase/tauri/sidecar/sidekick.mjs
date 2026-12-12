@@ -58,7 +58,7 @@ import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
 import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
-import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
+import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, toggleLocalThinking, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
 import { detailsText, explain } from './errors.mjs';
 import { aboutRoamies } from './about.mjs';
@@ -997,7 +997,7 @@ const CHAT_THINKING = process.env.ROAMIES_THINKING === 'off' ? null : process.en
 const levelsOf = (provider, model) => { try { return [...getSupportedThinkingLevels(provider, model)]; } catch { return []; } };
 function thinkingFor(slot, provider, model) {
   const m = getModel(model);
-  if (!m?.supportsThinking) return undefined;
+  if (!m?.supportsThinking) return undefined; // Includes per-model overrides registered by local.mjs.
   const setting = config.efforts?.[slot] ?? '', supported = levelsOf(provider, model);
   // No list of levels (a local model): as before, the app's default unless they turned it off.
   if (!supported.length) return setting === 'off' ? undefined : (setting || CHAT_THINKING) ?? undefined;
@@ -2373,8 +2373,8 @@ function panelState() {
         signedIn: !!oauthOn.get(p), keySaved: !!meta && apiKeyStorageKeys(p).some((k) => storedKeys.has(k)),
         // Kimi and Xiaomi: which kind of key is being added (plan or pay-per-token).
         kinds: meta && keyKinds(meta).length > 1 ? keyKinds(meta).map(([id, label, billing]) => ({ id, label, billing })) : null,
-        models: on ? runnable(p).map((mm) => ({ id: mm.id, name: mm.name, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
-        textModels: on ? textOnly(p).map((mm) => ({ id: mm.id, name: mm.name, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
+        models: on ? runnable(p).map((mm) => ({ id: mm.id, name: mm.name, thinkingOverride: mm.thinkingOverride, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
+        textModels: on ? textOnly(p).map((mm) => ({ id: mm.id, name: mm.name, thinkingOverride: mm.thinkingOverride, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
       };
     }),
     // The Model page's local rows: each server, connected or not, and why its models aren't in the menu.
@@ -2646,6 +2646,9 @@ async function onMenu(id, via) {
   else if (id.startsWith('signout:')) signOut(id.slice(8));
   else if (id.startsWith('local:connect:')) connectServer(id.slice(14));
   else if (id.startsWith('local:remove:')) removeServer(id.slice(13));
+  else if (id.startsWith('local:thinks:') && toggleLocalThinking(config.localServers, id.slice(13))) {
+    saveConfig(); agent = null; menu();
+  }
   else if (id.startsWith('size:') && SIZES.some(([s]) => s === id.slice(5))) { config.size = id.slice(5); saveConfig(); ui({ kind: 'size', size: config.size }); menu(); }
   else if (id.startsWith('look:')) setLook(id.slice(5));
   else if (id === 'replies:text') setReplies('text');
