@@ -305,7 +305,10 @@
 
   // ---------------------------------------------------------------- the cursor: the real Sidekick in cursor form
   const agent = () => R.tiles?.find((t) => t.creature?.agent)?.creature?.agent ?? null;
-  const penApi = () => agent()?.pen ?? null;
+  // With the capsule on, the capsule is all that shows (#246, as #165 did for the summon keys): drawings draw
+  // themselves instead of bringing the Sidekick out as their pen.
+  const sidekick = () => (R.notch?.enabled ? null : agent());
+  const penApi = () => sidekick()?.pen ?? null;
   const tipNow = () => penApi()?.held ? penApi().tip : [W * 0.8, H * 0.8];
   const take = async () => { try { await penApi()?.take(); } catch (e) { console.error('ink pen', e); } };
   const fly = (x, y) => penApi()?.move(x, y) ?? Promise.resolve();
@@ -317,6 +320,8 @@
   const penDur = (pts) => clamp(len(pts) / 900, 0.25, 1.0);
   async function trace(pts, dur, onP) {
     const p = penApi();
+    // No pen with the capsule on: the line still draws itself at the same pace.
+    if (!p && R.notch?.enabled) return tween(dur, (u) => onP(ease(u)));
     if (reduced() || !p?.held) { onP(1); touch(); return; }
     await p.trace(pts, dur, (u) => { onP(u); touch(); });
   }
@@ -561,7 +566,7 @@
         hits() { return [{ rect: [r[0], r[1], w, h], kind: 'button', part: m.part }]; } });
     },
     async emote(m) {
-      const [x, y] = tipNow(); agent()?.act?.(m.name);
+      const [x, y] = tipNow(); sidekick()?.act?.(m.name);
       for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2 + rnd(-0.2, 0.2), r0 = rnd(30, 40), ln = rnd(10, 16), col = k % 3 ? ACC : tone('amber'); add({ z: 9, p: 1, box: [x - 90, y - 90, 180, 180], live: () => true, draw(b, l, t) { const u = (t - this.born) / 0.8; if (u > 1) { this.alive = false; return; } const r = r0 + u * 22; l.save(); l.globalAlpha *= 1 - u; l.strokeStyle = col; l.lineWidth = 3; l.lineCap = 'round'; l.beginPath(); l.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); l.lineTo(x + Math.cos(a) * (r + ln), y + Math.sin(a) * (r + ln)); l.stroke(); l.restore(); } }); }
       sfx(m.name === 'hype' ? 'hype' : 'pop'); await sleep(900);
     },
@@ -2118,7 +2123,8 @@
         if (e.last) R.ink.send?.({ type: 'draw_done', id: e.id });
         if (e.last && !G.q.length) {
           await sleep(900);
-          if (!G.q.length && gen === G.gen) { caption.hide(); if (G.held) { G.held = false; await penApi()?.release(); } }
+          // Released even if the capsule came on mid-drawing, so the pen it took never stays out.
+          if (!G.q.length && gen === G.gen) { caption.hide(); if (G.held) { G.held = false; await agent()?.pen?.release(); } }
         } else if (!G.q.length) caption.hide();
       }
     } finally { G.playing = false; if (!G.q.length) for (const f of G.idle.splice(0)) f(); }
@@ -2141,7 +2147,7 @@
   function stop() {
     G.gen++; G.q.length = 0; caption.hide();
     G.wait = null; R.ink.invoke?.('ink_wait', { on: false });
-    if (G.held) { G.held = false; penApi()?.release(); }
+    if (G.held) { G.held = false; agent()?.pen?.release(); }
     for (const f of G.idle.splice(0)) f();
   }
 
