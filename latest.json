@@ -1,23 +1,23 @@
 {
-  "version": "0.1.60",
-  "notes": "Roamies 0.1.60",
-  "pub_date": "2026-12-11T12:26:21.600Z",
+  "version": "0.1.61",
+  "notes": "Roamies 0.1.61",
+  "pub_date": "2026-12-12T21:53:22.333Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMU1QT2VtNnd3cVk0WjVzSDcyd0pMd050Zkx6cVc0a3UwMk9ybmoxempXbEVLdTBPRlJjbnFpcmtrQk1YWWZScnRmb1BpaGlLRmVCZEhNd3Y4U2Yvd3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTkxODY0CWZpbGU6Um9hbWllcy5hcHAudGFyLmd6CXZlcnNpb246MC4xLjYwCjhxUFA0bXlObkdhMFh0bHlZbE1PRWx5UmZZYU1lTnliM2VOdklSQzlMdXp2eDhEajBJeGNJSHNtVitLRW5tUm9mQTg2a3l6bFJIbnA3R1dSVFVSUERRPT0K",
-      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/865297010"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMUc3T29lMnhmM1VPRERRSXVzQlhoSjR6L25mYUNSQ2VYYm9Xdy9qYm5ycDhEcHovdS9pd0ViVVpIb2N5THI4emN1cmQ3R05YSkU5S3ZWaTJKMkdlZnc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTEyMDI3CWZpbGU6Um9hbWllcy5hcHAudGFyLmd6CXZlcnNpb246MC4xLjYxCnZjTW5lVURtY0xKM2pRdkhxMmlMalhCNUxjVk54TU1jOFJxc0YzQk1BcjBndjBBQ3lxaERpWXNxckw2TGpNS1JsUzZKMXpCZzhkQUtXdjlrbFlveENRPT0K",
+      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/871913806"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMUFrWHoycjgramRpWmtYc0RFRWxWdFQ0bmdDaENkL0JtSWp2Z0ZSamxnUTI2UTUvQm8weEc1NVB6QUFFVkEweVExVkVSRFNPM3R4L2VlS3ltRDhmbFFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTkxNjk5CWZpbGU6Um9hbWllcy5hcHAudGFyLmd6CXZlcnNpb246MC4xLjYwCmUzNzNTUVcyWjd1dWMrWjNHc2lnTUZhMkxvazFmOHZ1WktwaGx5eVVJQ3hUQnlWV1Mzdy8zQm1mSXpvY0NQcGlLc3BKTis3MklsUCtFMmlKMWpGTkNRPT0K",
-      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/865288764"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMVBURFVLNGxBK3BYcDAyeFlnSGhTUEl3WmlUZXBadW9RQzNiWnhFeitIaU5DN2FoU0xES0p3cVc3bTg4NFV6RDRhdmsray9WaEx3OXVRMVlYKytBRXc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTEyMDY0CWZpbGU6Um9hbWllcy5hcHAudGFyLmd6CXZlcnNpb246MC4xLjYxClJER3NJT0pieTBjWXhveHVwbThuK2Z4RmdhVFJHWEhrMlp1UzBFR1dhaGl2dE1McXh4c2pCS1dEakhzMlErRmxrR0dLZnhDc2RNOHJJK1N4dSt3aUJnPT0K",
+      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/871915566"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMUV0RG1vZitETTZ2M0srR010Y3Z6VzZMKzVqbDJicEp6MzZlR3NjbU40RkJUVjdFUE53UTYrRnliUlAvOUJCK3hESnZhOTBldlZodlJRcDE0RE9yRHdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTkxNzU5CWZpbGU6Um9hbWllc18wLjEuNjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS42MApXZ1BrYWtCQjEzQzRaaHNyNDVqNldNV2FqcHo5eGcrMzhzdkxNUWRzcEN4Q2syZ3d2djVDZERKQk95dXI2VW8rWC93eE5hN0pESWN3UHlOOFZ2NUlDdz09Cg==",
-      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/865288226"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMVB1WEt5bGcyc3pxODFaQ2NaWDBzQWtiLzc0YjVHUldpSzByb3N6SEV2ZkdqUW1NUUFUQXYrRm1PZ1F5ekVEc25hUmkzRC9sWCs4MmdvRENKOWxoeXdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTEyMzMwCWZpbGU6Um9hbWllc18wLjEuNjFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS42MQpydFo1VHdkSTNXY0VqZGNJai8rM1RIV1ZDWU9aS05GczlGaGI3Q2daU3c1a0ZSeWZzTDIybGkzdVg1czBneUwrS2xXemtTK0tBMFNFODFKR3l1a2VEQT09Cg==",
+      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/871925226"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMUE0M0RkMmR3dVdxbm90aHQ4bHg3SVRqTWwwYmprMFFOMkhNOGc1eGorckJqZ0FnRjhLcDl2bG4vSS9NZk8rSUpSVElGRmdib2JZbzZYZUFuOTU4UUFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTkxNDQ3CWZpbGU6Um9hbWllc18wLjEuNjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuNjAKc1ZkS0w3RlZOY283dG5BV1NsYmFlbG5BTVNlTFVHZm5EZnJseEF5STVWaDc0SllaeCtCY1JMODFoeWRGTVR5elAwbVpuRGErMGc4aStVa2FIeXpPQVE9PQo=",
-      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/865268745"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSZnoxWVBMMFVMMUFXN0pYUzl0ZmRoTms1S2ZPOHNxRVlqMUM0dTducThIRTRLRlVIWHROVXVROU94YktDaVBXNFdJZWxjMXNGaHhTSEJRdzZNV21lQzJ3WTVZZjA2Zmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTExOTU1CWZpbGU6Um9hbWllc18wLjEuNjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuNjEKSWJha1FYRjJ0aTd4L3JpZlF2RTdoaUcwRm5GbDJiKzlCaFFOd1NuKzh2d1dVWE54K050M0VTMEdSWm1wQjBJekVWam5WYU5PZlVjZUpUTFVyUkxQQnc9PQo=",
+      "url": "https://api.github.com/repos/KenKaiii/Roamies/releases/assets/871907332"
     }
   }
 }
