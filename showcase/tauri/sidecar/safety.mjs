@@ -673,7 +673,7 @@ function globEnds(toks, s, from) {
 function editValue(val, op, ctx) {
   const q = (t) => t.replace(/["']/g, ''), rev = (x) => [...x].reverse().join(''), n = val.length;
   let m;
-  if ((m = /^(\/\/|\/#|\/%|\/)((?:\\.|[^/])*)(?:\/([\s\S]*))?$/.exec(op))) {
+  if ((m = /^(\/\/|\/#|\/%|\/)((?:\\[\s\S]|[^/\\])*)(?:\/([\s\S]*))?$/.exec(op))) {
     const toks = globTokens(q(m[2])), to = q(m[3] ?? '');
     if (!toks) return null;
     if (m[1] === '/#') { const e = globEnds(toks, val, 0).pop(); return e == null ? val : to + val.slice(e); }
@@ -713,7 +713,7 @@ function paramHint(inner, ctx) {
   const edits = vals.map((v) => { tick(ctx); return editValue(v, op, ctx); }).filter((x) => x != null);
   const word = /^(?:\[[^\]]*\])?(?::?[-=+?]|::=)([\s\S]*)$/.exec(m[4])?.[1] ?? '';
   // Text written in it: a replacement (zsh gives it for an unset X too: ${X/#/y}) and flags (${(j:y:)a}, ${(l:1::y:)X}).
-  const to = /^(?:\/\/|\/#|\/%|\/)(?:\\.|[^/])*\/([\s\S]*)$/.exec(m[4])?.[1] ?? '', flags = (m[1] ?? '').slice(1, -1);
+  const to = /^(?:\/\/|\/#|\/%|\/)(?:\\[\s\S]|[^/\\])*\/([\s\S]*)$/.exec(m[4])?.[1] ?? '', flags = (m[1] ?? '').slice(1, -1);
   const own = `${word} ${to} ${flags}`.replace(/["'\\]/g, '').trim();
   const env = !own && !(m[3] && fromLine(m[3], ctx)) && !via.length;
   return { hint: `${vals.join(' ')} ${via.join(' ')} ${edits.join(' ')} ${own}`.trim(), env };

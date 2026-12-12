@@ -178,11 +178,12 @@ fs.rmSync(mainDir, { recursive: true, force: true });
 // after 20 s): many *, ?, [..], @(..) in ${x#..}, ${x%..}, ${x/../..}, a zsh group with many |, spaces in $(( )). Each
 // must answer in well under a second, with main's verdict.
 const A40 = 'a'.repeat(40), stars = (n, w = '*a') => w.repeat(n) + 'b';
-const FAST = [`x=${A40}; echo \${x/${stars(28)}/}`, `x=${A40}; echo \${x##${stars(28)}}`, `x=${A40}; echo \${x%%${stars(28)}}`,
-  `x=${A40}; echo \${x#${stars(28)}}`, `x=${A40}; echo \${x%${stars(28)}}`, `x=${A40}; echo \${x//${stars(28)}/z}`, `echo \${PATH/${stars(28)}/}`,
-  `echo \${PATH//${stars(40)}/}`, `echo \${PATH##${stars(40)}}`, `x=${A40}; echo \${x/${stars(40, '?*')}/}`, `x=${A40}; echo \${x%%${stars(40, '[a]*')}}`,
-  `x=${A40}; echo \${x/${stars(30, '@(a)*')}/}`, `x=${A40}; echo \${x#${stars(30, '+(a|aa)')}}`, `x=${'a'.repeat(3000)}; echo \${x/${stars(60)}/}`,
-  `x=${'a'.repeat(3000)}; echo \${x%%${stars(60)}}`, `x=${'ab'.repeat(2000)}; echo \${x//${'*'.repeat(200)}/}`, `echo @(a${'|'.repeat(40)}*)`,
+const param = '${';
+const FAST = [`x=${A40}; echo ${param}x/${'\\'.repeat(80)}}`, `x=${A40}; echo ${param}x/${stars(28)}/}`, `x=${A40}; echo ${param}x##${stars(28)}}`, `x=${A40}; echo ${param}x%%${stars(28)}}`,
+  `x=${A40}; echo ${param}x#${stars(28)}}`, `x=${A40}; echo ${param}x%${stars(28)}}`, `x=${A40}; echo ${param}x//${stars(28)}/z}`, `echo ${param}PATH/${stars(28)}/}`,
+  `echo ${param}PATH//${stars(40)}/}`, `echo ${param}PATH##${stars(40)}}`, `x=${A40}; echo ${param}x/${stars(40, '?*')}/}`, `x=${A40}; echo ${param}x%%${stars(40, '[a]*')}}`,
+  `x=${A40}; echo ${param}x/${stars(30, '@(a)*')}/}`, `x=${A40}; echo ${param}x#${stars(30, '+(a|aa)')}}`, `x=${'a'.repeat(3000)}; echo ${param}x/${stars(60)}/}`,
+  `x=${'a'.repeat(3000)}; echo ${param}x%%${stars(60)}}`, `x=${'ab'.repeat(2000)}; echo ${param}x//${'*'.repeat(200)}/}`, `echo @(a${'|'.repeat(40)}*)`,
   `echo (a${'|'.repeat(40)}*)`, `cat ~/notes/t(a${'|'.repeat(40)}*)`, `echo $((${' '.repeat(5000)}x))`, `echo $[${' '.repeat(5000)}x]`];
 for (const c of FAST) {
   const t0 = performance.now();
