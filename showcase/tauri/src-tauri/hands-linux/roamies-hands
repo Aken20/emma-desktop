@@ -6,7 +6,7 @@ Speaks the same command language as hands/main.swift and hands-win:
   ui <target> [controls] | locate-control <target> <id> | find-text <target> <text> [scroll]
   ocr-find <target> <text> [all] | refine '[[x,y,w,h],...]' [window:<id>]
   act <json> | tab <json> | wm <json> | pointer <json> | select <out>
-  trusted | guide | screencheck | selftest-type | selftest-drag | selftest-safety
+  trusted | guide | screencheck | selftest-type | selftest-drag | selftest-safety | selftest-scroll
 One JSON object on stdout; live progress lines start with "@" on stderr.
 
 Windows come from Hyprland. Controls and text come from AT-SPI, with OCR of the window
@@ -1063,6 +1063,28 @@ def ydotool(*args):
     return sh(["ydotool", *args])
 
 
+# Scrolling, one wheel notch per ydotool call. ydotool 1.x scrolls with "mousemove --wheel"; "click 4" and "click 5"
+# (X11's wheel buttons) are read by 1.x as hex button masks, so nothing scrolled (#238).
+WHEEL = {"up": ("0", "1"), "down": ("0", "-1"), "left": ("-1", "0"), "right": ("1", "0")}
+
+
+def wheel_steps(direction, amount, most, by_sign=False):
+    """The ydotool arguments for one notch, and how many notches. Without a direction it scrolls down, or with
+    by_sign (act's dy steps) up for a positive amount and down for a negative one."""
+    d = str(direction or "").strip().lower()
+    if d not in WHEEL:
+        d = "up" if by_sign and amount > 0 else "down"
+    x, y = WHEEL[d]
+    return ["mousemove", "--wheel", "-x", x, "-y", y], min(abs(int(amount)), most)
+
+
+def scroll_wheel(direction, amount, most, by_sign=False):
+    notch, count = wheel_steps(direction, amount, most, by_sign)
+    for _ in range(count):
+        ydotool(*notch)
+        time.sleep(0.03)
+
+
 KEY = {
     "enter": 28, "return": 28, "tab": 15, "esc": 1, "escape": 1, "backspace": 14,
     "delete": 111, "space": 57, "up": 103, "down": 108, "left": 105, "right": 106,
@@ -1605,11 +1627,7 @@ def cmd_act(plan_json):
                 done.append(f"pressed {key}" + (" (the window changed)" if changed else ""))
             elif do == "scroll":
                 amount = int(step.get("dy") or step.get("y") or step.get("amount") or 3)
-                direction = step.get("direction")
-                button = "4" if direction == "up" or (direction != "down" and amount > 0) else "5"
-                for _ in range(min(abs(amount), 12)):
-                    ydotool("click", button)
-                    time.sleep(0.03)
+                scroll_wheel(step.get("direction"), amount, 12, by_sign=True)
                 done.append("scrolled")
             elif do == "wait":
                 time.sleep(min(float(step.get("ms") or step.get("seconds") or 0.3), 5))
@@ -2159,12 +2177,7 @@ def cmd_wm(plan_json):
             spot = window_at(float(pos[0]), float(pos[1]))
             if spot and (blocked := hands_off(spot)):
                 fail(f"Blocked for safety: the pointer is on {blocked}, and I never scroll in it.")
-        button = "4" if (p.get("direction") or "down") == "up" or amount > 0 and (p.get("direction") == "up") else "5"
-        if p.get("direction") == "up":
-            button = "4"
-        for _ in range(min(abs(amount), 15)):
-            ydotool("click", button)
-            time.sleep(0.03)
+        scroll_wheel(p.get("direction"), amount, 15)
         out({"ok": True, "done": "Scrolled"})
     fail(f"unknown window action {action}")
 
@@ -2182,6 +2195,26 @@ def cmd_selftest_safety():
     check("unsafe names refused", SAFE_NAME.match("1; rm -rf /") is None and SAFE_NAME.match("dev 2") is not None)
     check("only cosmetic options can be set", "general:gaps_in" in OPTION_WRITES and "input:kb_layout" not in OPTION_WRITES and "binds:workspace_back_and_forth" not in OPTION_WRITES)
     out({"ok": all(c["ok"] for c in checks), "checks": checks})
+
+
+def cmd_selftest_scroll():
+    """Run in CI: scrolling uses the wheel moves ydotool 1.x understands. Exits 1 when a check fails."""
+    up, down = wheel_steps("up", 3, 15), wheel_steps("down", 3, 15)
+    checks = [
+        ("up and down are ydotool 1.x wheel moves", up == (["mousemove", "--wheel", "-x", "0", "-y", "1"], 3)
+         and down == (["mousemove", "--wheel", "-x", "0", "-y", "-1"], 3)),
+        ("left and right scroll sideways", wheel_steps("left", 2, 15)[0][2:] == ["-x", "-1", "-y", "0"]
+         and wheel_steps("Right", 2, 15)[0][2:] == ["-x", "1", "-y", "0"]),
+        ("no direction scrolls down", wheel_steps(None, 3, 15) == down),
+        ("act's dy picks the way when there's no direction", wheel_steps(None, 3, 12, by_sign=True)[0] == up[0]
+         and wheel_steps(None, -3, 12, by_sign=True)[0] == down[0]),
+        ("a direction beats the sign", wheel_steps("down", 5, 12, by_sign=True)[0] == down[0]),
+        ("notches are capped and counted from the size", wheel_steps("down", 40, 15)[1] == 15 and wheel_steps("up", -4, 15)[1] == 4),
+    ]
+    ok = all(c for _, c in checks)
+    print(json.dumps({"ok": ok, "checks": [{"name": n, "ok": bool(c)} for n, c in checks]}))
+    sys.stdout.flush()
+    raise SystemExit(0 if ok else 1)
 
 
 def main():
@@ -2235,6 +2268,8 @@ def main():
         cmd_selftest_type()
     if cmd == "selftest-safety":
         cmd_selftest_safety()
+    if cmd == "selftest-scroll":
+        cmd_selftest_scroll()
     if cmd == "selftest-drag":
         cmd_selftest_drag()
     fail(f"unknown command {cmd}")

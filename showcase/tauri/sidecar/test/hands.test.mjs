@@ -27,10 +27,13 @@ if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact'
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
 if (a[0] === 'front') { if (win.slowFront) { const t = Date.now(); while (Date.now() - t < 2000); } o = { ok: true, app: win.app, title: win.title, ...(win.url ? { url: win.url } : {}) }; }
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
+// A helper that dies before it answers (#238: Python failing to start in the AppImage), and one that answers nothing.
+if (a[0] === 'act' && JSON.parse(a[1]).app === 'CrashTest') { console.error('@' + JSON.stringify({ ev: 'start', steps: 1 })); console.error("Fatal Python error: Failed to import encodings module\\nModuleNotFoundError: No module named 'encodings'"); process.exit(1); }
+if (a[0] === 'act' && JSON.parse(a[1]).app === 'SilentTest') process.exit(0);
 console.log(JSON.stringify(o));
 `);
 process.env.ROAMIES_HANDS = fake;
-const { createTools } = await import('../tools.mjs');
+const { createTools, handsEnv } = await import('../tools.mjs');
 const noop = async () => {};
 const { tools } = createTools({ allowActions: () => true, ui: () => {}, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
 const tool = (n) => tools.find((t) => t.name === n);
@@ -47,6 +50,27 @@ assert.ok(!calls().some((c) => c[0] === 'capture'), 'no window pictures taken wh
 // Regression: only a read_window step failed the call; it reads the window instead.
 assert.match(await tool('act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'read_window' }] }, ctx), /^TextEdit — notes\.txt/);
 assert.ok(!calls().some((c) => c[0] === 'act' && JSON.parse(c[1]).steps.length === 0), 'no empty act sent');
+
+// A helper that ends without an answer fails the call with its exit code and last words, instead of an empty "{}"
+// that read as done (#238). Its live "@" progress lines stay out of the message.
+await assert.rejects(tool('act_in_app').execute({ target: 'CrashTest', steps: [{ do: 'key', key: 'cmd+a' }] }, ctx),
+  (e) => /^hands helper failed \(exit code 1\): Fatal Python error[^]*No module named 'encodings'$/.test(e.message) && !e.message.includes('@'));
+await assert.rejects(tool('act_in_app').execute({ target: 'SilentTest', steps: [{ do: 'key', key: 'cmd+a' }] }, ctx),
+  (e) => e.message === 'hands helper failed (exit code 0): no output');
+
+// Run from an AppImage on Linux, the helper doesn't get the AppImage's PYTHONHOME and PYTHONPATH (#238); anywhere
+// else its environment is passed on as it is.
+{
+  const env = { PATH: '/usr/bin', APPIMAGE: '/home/me/Roamies.AppImage', PYTHONHOME: '/tmp/.mount_Roami/usr/', PYTHONPATH: '/tmp/.mount_Roami/usr/share/pyshared/:' };
+  assert.deepEqual(handsEnv(env, 'linux'), { PATH: '/usr/bin', APPIMAGE: '/home/me/Roamies.AppImage' });
+  assert.equal(env.PYTHONHOME, '/tmp/.mount_Roami/usr/', "the sidecar's own environment is left alone");
+  assert.deepEqual(handsEnv({ PATH: '/usr/bin', APPDIR: '/tmp/.mount_Roami', PYTHONHOME: '/x' }, 'linux'), { PATH: '/usr/bin', APPDIR: '/tmp/.mount_Roami' });
+  const own = { ...env };
+  delete own.APPIMAGE;
+  assert.equal(handsEnv(own, 'linux'), own, 'not an AppImage: a Python set up on purpose is kept');
+  assert.equal(handsEnv(env, 'darwin'), env);
+  assert.equal(handsEnv(env, 'win32'), env);
+}
 
 // Screenshots ask the helper to shrink to 1568 px and use the size it reports.
 fs.writeFileSync(log, '');

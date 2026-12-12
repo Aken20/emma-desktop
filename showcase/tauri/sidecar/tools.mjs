@@ -156,7 +156,22 @@ const HANDS = process.env.ROAMIES_HANDS || '';
 // the "needs the Roamies app" answers and never runs an empty path.
 const HANDS_OK = (process.platform === 'darwin' || !!HANDS) && (process.platform !== 'linux' || !!process.env.HYPRLAND_INSTANCE_SIGNATURE);
 const CAN_RUN = !!HANDS && (process.platform !== 'linux' || !!process.env.HYPRLAND_INSTANCE_SIGNATURE);
-const runHands = (args, opts) => (HANDS.endsWith('.mjs') ? run(process.execPath, [HANDS, ...args], opts) : run(HANDS, args, opts));
+// The AppImage points PYTHONHOME and PYTHONPATH at its own mount, which has no Python standard library, so the Linux
+// helper (a script for the system's python3) died before it started (#238). Run from an AppImage, it gets neither.
+export const handsEnv = (env = process.env, platform = process.platform) => {
+  if (platform !== 'linux' || !(env.APPIMAGE || env.APPDIR)) return env;
+  const clean = { ...env };
+  delete clean.PYTHONHOME;
+  delete clean.PYTHONPATH;
+  return clean;
+};
+const runHands = (args, opts) => {
+  const o = { env: handsEnv(), ...opts };
+  return HANDS.endsWith('.mjs') ? run(process.execPath, [HANDS, ...args], o) : run(HANDS, args, o);
+};
+// How a helper run ended, and the end of what it wrote on stderr (without its "@" progress lines), for an error.
+const exitOf = (err) => (!err ? 'exit code 0' : typeof err.code === 'number' ? `exit code ${err.code}` : err.signal ? `stopped by ${err.signal}` : String(err.code || err.message || err));
+const lastWords = (stderr) => String(stderr ?? '').split('\n').filter((l) => l.trim() && l[0] !== '@').join('\n').slice(-400).trim();
 const STALE_ID = 'The page changed since read_window, so that id is out of date. Call read_window again and use the new ids.';
 // An app named in read_window or act_in_app that isn't open: open it (with the open tool's safety check) and wait
 // up to 6 s for its window. True when it's there. Only plain app names, never paths or links.
@@ -380,8 +395,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     } : undefined;
     let r;
     try { r = await runHands(args, { timeout: 120_000, onLine }); } finally { if (acting) ui({ kind: 'hands', on: false }); }
-    let res;
-    try { res = JSON.parse(r.stdout.trim().split('\n').pop() || '{}'); } catch { throw new Error(`hands helper failed: ${r.stderr.trim().slice(0, 200) || 'no output'}`); }
+    // The helper always ends with a line of JSON, its failures too. Without one it crashed or never started (#238:
+    // Python failing to load in the AppImage): that's a failure, never an empty answer that reads as "Done.".
+    let res = null;
+    try { res = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { /* no answer: handled below */ }
+    if (!res || typeof res !== 'object') throw new Error(`hands helper failed (${exitOf(r.err)}): ${lastWords(r.stderr) || 'no output'}`);
     if (res.ok === false && !res.cancelled) {
       if (process.platform === 'darwin' && /Accessibility/i.test(res.error ?? '')) {
         // Open the exact Settings pane (once a minute at most) so the fix is one click away.

@@ -56,6 +56,7 @@ jobs:
         run: |
           python3 -c "compile(open('src-tauri/hands-linux/roamies-hands').read(), 'roamies-hands', 'exec')"
           python3 src-tauri/hands-linux/roamies-hands selftest-safety
+          python3 src-tauri/hands-linux/roamies-hands selftest-scroll
 
       # Tauri's Linux build dependencies (v2.tauri.app/start/prerequisites, Debian list).
       - name: Install Tauri system dependencies

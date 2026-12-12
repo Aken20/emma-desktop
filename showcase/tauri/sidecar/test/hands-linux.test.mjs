@@ -24,6 +24,9 @@ if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: ['Hello fro
 if (a[0] === 'act') o = { ok: true, done: JSON.parse(a[1]).steps.map((s) => s.do), window: win };
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [1000, 800] }; }
 if (a[0] === 'locate') o = { ok: true, window: win };
+// #238: a helper that dies before it answers, and the Python setup the helper is given.
+if (a[0] === 'wm' && JSON.parse(a[1]).window === 'crash') { console.error('Fatal Python error: Failed to import encodings module'); process.exit(1); }
+if (a[0] === 'wm' && JSON.parse(a[1]).window === 'env') o = { ok: true, text: 'python: ' + (process.env.PYTHONHOME ?? '-') + ' ' + (process.env.PYTHONPATH ?? '-') };
 console.log(JSON.stringify(o));
 `);
 process.env.ROAMIES_HANDS = fake;
@@ -58,6 +61,17 @@ assert.deepEqual(calls(), [['wm', '{"action":"open","app":"Zen"}']]);
 fs.writeFileSync(log, '');
 await assert.rejects(tool('window_control').execute({ action: 'open', target: '/etc/hosts' }), /Blocked for safety/);
 assert.deepEqual(calls(), [], 'a refused open never reaches the helper');
+
+// A helper that prints nothing and exits 1 (#238: Python failing to start in the AppImage) fails the call instead of
+// saying "Done.".
+await assert.rejects(tool('window_control').execute({ action: 'fullscreen', window: 'crash' }), (e) => /^hands helper failed \(exit code 1\): Fatal Python error/.test(e.message));
+// Run from an AppImage, the helper gets neither PYTHONHOME nor PYTHONPATH; otherwise both are passed on.
+Object.assign(process.env, { APPIMAGE: '/home/me/Roamies.AppImage', PYTHONHOME: '/tmp/.mount_Roami/usr/', PYTHONPATH: '/tmp/.mount_Roami/usr/share/pyshared/:' });
+assert.equal(await tool('window_control').execute({ action: 'focus', window: 'env' }), 'python: - -');
+delete process.env.APPIMAGE;
+assert.equal(await tool('window_control').execute({ action: 'focus', window: 'env' }), 'python: /tmp/.mount_Roami/usr/ /tmp/.mount_Roami/usr/share/pyshared/:');
+delete process.env.PYTHONHOME;
+delete process.env.PYTHONPATH;
 
 assert.equal(await tool('pointer_drag').execute({ from: [10, 20], to: [30, 40] }), 'dragged 24 steps');
 const pointer = calls().find((c) => c[0] === 'pointer');
