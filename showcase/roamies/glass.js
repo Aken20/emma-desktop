@@ -1,48 +1,45 @@
-// The card look shared by the Sidekick's own UI (bubbles, the thinking tag, task tags, the step list): the same
-// stepped corners, dark glass, teal edge, glint and Martian Mono as the drawings' cards (ink.js) and the reminders.
+// Shared surface and drawing tokens.
 (() => {
   const R = window.Roamie;
   if (!R || typeof document === 'undefined') return;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ACC = '#78ffe2', HOT = '#e6fffa', MID = '#28c4b8', DEEP = '#0e5c60', EDGE = 'rgba(3,39,34,0.6)';
   const GLASS = 'rgba(6,22,24,0.94)', TEXT = '#dcfff6', DIM = '#8ab8b0', CORAL = '#ff8a7a', NOTE = '#e9a196';
+  const BORDER = '#478e84', PANEL = '#061618', INKDARK = '#032722', RADIUS = 12;
+  const DATA = [ACC, '#7cc8ff', '#ffcf5c', '#b9a4ff', CORAL, '#b6f36b'];
+  const motion = (seconds) => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : seconds;
   const MONO = '"Martian Mono", "Roamies Arabic", ui-monospace, monospace';
   const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const rgba = (h, a) => `rgba(${hex(h).join(',')},${a})`;
 
-  // The outline, clockwise from the top-left; tail: { side: 'top'|'right'|'bottom'|'left', at, to: [x, y] } adds a
-  // stepped tail on that side, centred at `at` along it and stepping toward the point `to`.
-  function stepped(x, y, w, h, c = 8, tail = null) {
-    const s = c / 2, b = y + h, r = x + w;
-    const pts = [[x + c, y], [r - c, y], [r - c, y + s], [r - s, y + s], [r - s, y + c], [r, y + c], [r, b - c], [r - s, b - c], [r - s, b - s], [r - c, b - s], [r - c, b],
-      [x + c, b], [x + c, b - s], [x + s, b - s], [x + s, b - c], [x, b - c], [x, y + c], [x + s, y + c], [x + s, y + s], [x + c, y + s]];
-    if (!tail) return pts;
-    // Each side as the path walks it: where it starts, its direction, its outward normal, and the point it follows.
-    const SIDE = { top: [[x, y], [1, 0], [0, -1], 0], right: [[r, y], [0, 1], [1, 0], 5], bottom: [[r, b], [-1, 0], [0, 1], 10], left: [[x, b], [0, -1], [-1, 0], 15] }[tail.side];
-    if (!SIDE) return pts;
-    const [o, e, n, after] = SIDE, len = Math.abs(e[0]) ? w : h;
-    // Position along the walked side, kept clear of the corners.
-    const w0 = tail.w ?? 12, along = clamp(Math.abs(e[0]) ? (tail.at - o[0]) * e[0] : (tail.at - o[1]) * e[1], c + w0 / 2 + 2, len - c - w0 / 2 - 2);
-    const base = [o[0] + e[0] * along, o[1] + e[1] * along];
-    const to = tail.to ?? [base[0] + n[0] * 14, base[1] + n[1] * 14];
-    const depth = clamp((to[0] - base[0]) * n[0] + (to[1] - base[1]) * n[1], 6, tail.max ?? 18), shift = (to[0] - base[0]) * e[0] + (to[1] - base[1]) * e[1];
-    const hs = depth / 3, ws = [w0, w0 * 0.66, w0 * 0.33], ds = [0, shift * 0.45, shift * 0.8];
-    const P = (a, d) => [base[0] + e[0] * a + n[0] * d, base[1] + e[1] * a + n[1] * d];
-    const t = [P(-ws[0] / 2, 0), P(-ws[0] / 2, hs), P(ds[1] - ws[1] / 2, hs), P(ds[1] - ws[1] / 2, 2 * hs), P(ds[2] - ws[2] / 2, 2 * hs), P(ds[2] - ws[2] / 2, 3 * hs),
-      P(ds[2] + ws[2] / 2, 3 * hs), P(ds[2] + ws[2] / 2, 2 * hs), P(ds[1] + ws[1] / 2, 2 * hs), P(ds[1] + ws[1] / 2, hs), P(ws[0] / 2, hs), P(ws[0] / 2, 0)];
-    pts.splice(after + 1, 0, ...t);
-    return pts;
+  for (const [role, value] of Object.entries({ ink: TEXT, muted: DIM, mint: ACC, edge: BORDER, panel: GLASS, dark: INKDARK, error: CORAL, mono: MONO, radius: `${RADIUS}px`, fade: `${motion(0.16)}s` })) {
+    document.documentElement.style.setProperty(`--roam-${role}`, value);
   }
-  const steppedPath = (x, y, w, h, c, tail) => { const p = new Path2D(); stepped(x, y, w, h, c, tail).forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); p.closePath(); return p; };
 
-  // Dark glass with a soft shadow, the accent edge with its glow, and a glint along the top.
+  function surface(x, y, w, h, radius = RADIUS, tail) {
+    const p = new Path2D(), r = Math.min(radius, w / 2, h / 2);
+    if (!tail) { p.roundRect(x, y, w, h, r); return p; }
+    // Walk clockwise so the tail replaces the border rather than crossing it.
+    function side(name, a, b, dx, dy, length) {
+      const point = (u, depth = 0) => [a + dx * u + dy * depth, b + dy * u - dx * depth];
+      if (tail.side === name && length > 2 * r + 4) {
+        const half = Math.min((tail.w ?? 14) / 2, length / 2 - r);
+        const at = clamp(dx ? (tail.at - a) * dx : (tail.at - b) * dy, r + half, length - r - half);
+        const [tx, ty] = tail.to ?? point(at, 14), d = clamp((tx - a) * dy - (ty - b) * dx, 6, tail.max ?? 18);
+        p.lineTo(...point(at - half));
+        p.quadraticCurveTo(...point(at - half / 2), ...point((tx - a) * dx + (ty - b) * dy, d));
+        p.quadraticCurveTo(...point(at + half / 2), ...point(at + half));
+      }
+      p.arcTo(...point(length), ...point(length, -r), r);
+    }
+    p.moveTo(x + r, y); side('top', x, y, 1, 0, w); side('right', x + w, y, 0, 1, h);
+    side('bottom', x + w, y + h, -1, 0, w); side('left', x, y + h, 0, -1, h);
+    p.closePath(); return p;
+  }
   function chrome(c, x, y, w, h, o = {}) {
-    const path = o.path || steppedPath(x, y, w, h, o.corner ?? 8, o.tail), edge = o.edge || ACC;
-    c.save();
-    c.fillStyle = GLASS; c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 14; c.shadowOffsetY = 4; c.fill(path);
-    c.shadowColor = rgba(edge, 0.7); c.shadowBlur = 8; c.shadowOffsetY = 0; c.strokeStyle = edge; c.lineWidth = 1.5; c.globalAlpha *= 0.9; c.stroke(path);
-    if (o.glint !== false && w > 24) { c.globalAlpha *= 0.6; c.shadowBlur = 0; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 12, y + 1.5); c.lineTo(x + Math.min(w * 0.45, 90), y + 1.5); c.stroke(); }
-    c.restore();
+    const path = o.path || surface(x, y, w, h, o.corner, o.tail);
+    c.save(); c.fillStyle = o.fill || GLASS; c.shadowColor = 'rgba(0,0,0,0.26)'; c.shadowBlur = 12; c.shadowOffsetY = 4; c.fill(path);
+    c.shadowBlur = c.shadowOffsetY = 0; c.strokeStyle = o.edge || BORDER; c.lineWidth = 1; c.stroke(path); c.restore();
   }
 
   const meas = document.createElement('canvas').getContext('2d');
@@ -100,29 +97,23 @@
     c.restore();
   }
 
-  // A pixel button like the drawings' chips (ink.js): filled is teal with dark ink, otherwise dark glass with a teal
-  // edge and light ink. focus adds a bright ring, so the keyboard's choice shows; down presses it into its shadow.
   const CHIP_F = `700 11px ${MONO}`, INK_DARK = '#032722';
   const mix = (a, b, k) => `rgb(${hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * k)).join(',')})`;
   const chipW = (label) => Math.round(textW(label, CHIP_F) + 22);
-  function chip(c, x, y, w, h, label, o = {}) {
+  function chipFace(c, x, y, w, h, o = {}) {
+    const accent = o.color || ACC;
     c.save();
-    if (o.focus) { c.strokeStyle = HOT; c.lineWidth = 2; c.stroke(steppedPath(x - 3.5, y - 3.5, w + 7, h + 9, 6)); }
-    if (o.down) c.translate(0, 2);
-    c.fillStyle = o.filled ? mix(ACC, '#000000', 0.62) : 'rgba(0,0,0,0.45)'; c.fill(steppedPath(x, y + (o.down ? 1 : 3), w, h, 4));
-    const face = steppedPath(x, y, w, h, 4);
-    if (o.filled) {
-      c.fillStyle = o.hover ? mix(ACC, '#ffffff', 0.3) : ACC; c.fill(face);
-      c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(x + 4, y + 1, w - 8, 1.5); c.fillStyle = 'rgba(3,39,34,0.25)'; c.fillRect(x + 4, y + h - 2.5, w - 8, 1.5);
-    } else {
-      c.fillStyle = GLASS; c.fill(face);
-      if (o.hover) { c.fillStyle = rgba(ACC, 0.16); c.fill(face); }
-      c.strokeStyle = ACC; c.lineWidth = 1.5; c.stroke(face);
-    }
-    c.font = CHIP_F; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = o.filled ? INK_DARK : TEXT;
-    c.fillText(String(label ?? ''), x + w / 2, y + h / 2 + 0.5);
-    c.restore();
+    if (o.focus) { c.strokeStyle = HOT; c.lineWidth = 2; c.stroke(surface(x - 3, y - 3, w + 6, h + 6, RADIUS + 3)); }
+    const face = surface(x, y, w, h);
+    c.fillStyle = o.filled ? (o.down ? mix(accent, INKDARK, .18) : o.hover ? mix(accent, HOT, .32) : accent)
+      : (o.down ? DEEP : o.hover ? mix(PANEL, accent, .16) : PANEL);
+    c.fill(face); c.lineWidth = 1; c.strokeStyle = o.filled || o.hover ? accent : BORDER; c.stroke(face); c.restore();
+  }
+  function chip(c, x, y, w, h, label, o = {}) {
+    chipFace(c, x, y, w, h, o);
+    c.save(); c.font = R.rtlFont?.(label, CHIP_F) || CHIP_F; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = o.filled ? INKDARK : TEXT;
+    c.fillText(String(label ?? ''), x + w / 2, y + h / 2 + 0.5); c.restore();
   }
 
-  R.glass = { ACC, HOT, MID, DEEP, EDGE, GLASS, TEXT, DIM, CORAL, NOTE, MONO, rgba, stepped, steppedPath, chrome, textW, typed, wrapRows, ringPts, pen, chip, chipW, CHIP_H: 23 };
+  R.glass = { ACC, HOT, MID, DEEP, EDGE, GLASS, TEXT, DIM, CORAL, NOTE, MONO, rgba, BORDER, PANEL, INKDARK, RADIUS, DATA, motion, surface, chipFace, chrome, textW, typed, wrapRows, ringPts, pen, chip, chipW, CHIP_H: 23 };
 })();

@@ -45,7 +45,7 @@ const ctx = {
   matchMedia: () => ({ matches: false, addEventListener: noop }), innerWidth: 1512, innerHeight: 982, devicePixelRatio: 2, Path2D: any(), Image: any(),
 };
 vm.createContext(ctx);
-for (const f of ['ink.js', 'host.js']) vm.runInContext(fs.readFileSync(new URL(`../../../roamies/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
+for (const f of ['glass.js', 'ink.js', 'host.js']) vm.runInContext(fs.readFileSync(new URL(`../../../roamies/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
 const R = window.Roamie;
 assert.ok(R.ink, 'ink.js loaded');
 

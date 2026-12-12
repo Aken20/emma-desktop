@@ -12,8 +12,9 @@
   el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, {
     position: 'fixed', top: '0', right: '0', bottom: '0', width: `${W_PANEL}px`, pointerEvents: 'none',
-    background: 'linear-gradient(90deg, rgba(12,22,24,0) 0%, rgba(12,22,24,0.72) 14%, rgba(12,22,24,0.82) 100%)',
-    borderLeft: '1px solid rgba(120,255,226,0.18)', opacity: '0', transition: 'opacity 0.35s ease',
+    background: 'var(--roam-panel)', color: 'var(--roam-ink)', boxSizing: 'border-box',
+    border: '1px solid var(--roam-edge)', borderRadius: 'var(--roam-radius)', maxWidth: '100vw',
+    opacity: '0', transition: 'opacity var(--roam-fade) ease',
   });
   // First in the page, so the Roamie and the cards (drawn after it) are on top of it.
   const mount = () => document.body?.prepend(el);

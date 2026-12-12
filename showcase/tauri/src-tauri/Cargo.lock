@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "roamies"
-version = "0.1.60"
+version = "0.1.61"
 dependencies = [
  "global-hotkey",
  "gtk",

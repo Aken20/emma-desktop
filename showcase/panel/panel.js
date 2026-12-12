@@ -21,7 +21,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set() };
+  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set() };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -82,7 +82,7 @@
   // Asks first in the same spot: the first press turns it into Confirm (for 4 s), the second does it.
   const armed = (label, yes, k, id, aria) => {
     const on = ui.arm === k;
-    const b = el('button', { className: 'link danger arm', type: 'button', 'data-k': k, 'aria-pressed': String(on), 'aria-label': on ? `Confirm: ${aria}` : aria },
+    const b = el('button', { className: label === 'Done' ? 'link arm' : 'link danger arm', type: 'button', 'data-k': k, 'aria-pressed': String(on), 'aria-label': on ? `Confirm: ${aria}` : aria },
       el('span', { className: 'no', textContent: label, 'aria-hidden': 'true' }), el('span', { className: 'yes', textContent: yes, 'aria-hidden': 'true' }));
     b.addEventListener('click', () => {
       if (ui.arm === k) { disarm(); b.setAttribute('aria-pressed', 'false'); return leave(b, id); }
@@ -91,32 +91,6 @@
     });
     return b;
   };
-  // A row's tick (done) or X (forget, drop) asks first, like Quit: pressed, it turns into Confirm in place while the
-  // row's other button steps aside; pressed again it goes, left alone for 4 s it goes back.
-  const PIX = {
-    tick: [[0, 3], [1, 4], [2, 5], [3, 4], [4, 3], [5, 2], [6, 1]],
-    x: [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [6, 0], [5, 1], [4, 2], [2, 4], [1, 5], [0, 6]],
-  };
-  const pix = (name) => `<svg viewBox="0 0 14 14" width="14" height="14" shape-rendering="crispEdges" fill="currentColor">${PIX[name].map(([x, y]) => `<rect x="${x * 2}" y="${y * 2}" width="2" height="2"/>`).join('')}</svg>`;
-  // Asking, it has no tooltip: the word on it says what it does.
-  const armIcon = (b, on) => { b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? `Confirm: ${b.dataset.aria}` : b.dataset.aria); if (on) b.removeAttribute('data-tip'); else b.dataset.tip = b.dataset.name; };
-  const calmIcons = () => { for (const o of document.querySelectorAll('.pane .ibtn[aria-pressed="true"]')) armIcon(o, false); };
-  function iconArmed(icon, tip, k, id, aria) {
-    const no = el('span', { className: 'no', 'aria-hidden': 'true' });
-    no.innerHTML = pix(icon);
-    const b = el('button', { className: `link ibtn${icon === 'x' ? ' danger' : ''}`, type: 'button', 'data-k': k, 'data-name': tip, 'data-aria': aria },
-      no, el('span', { className: 'yes', textContent: 'Confirm', 'aria-hidden': 'true' }));
-    armIcon(b, ui.arm === k);
-    b.addEventListener('click', () => {
-      if (ui.arm === k) { disarm(); return leave(b, id); }
-      const text = document.querySelector('.pane .arm[aria-pressed="true"]');
-      disarm(); calmIcons(); if (text) render(k);
-      const me = document.querySelector(`.pane [data-k="${CSS.escape(k)}"]`) ?? b;
-      ui.arm = k; armIcon(me, true); hideTip();
-      armTimer = setTimeout(() => { if (ui.arm !== k) return; ui.arm = null; const n = document.querySelector(`.pane [data-k="${CSS.escape(k)}"]`); if (n) armIcon(n, false); }, 4000);
-    });
-    return b;
-  }
   // No title: the section is alone in its tab, which names it.
   const group = (title, desc, n, ...kids) => el('div', { className: 'group' },
     el('div', { className: 'ghead' }, title ? el('h2', {}, title, n != null ? el('span', { className: 'n', textContent: String(n) }) : null) : null, desc ? el('p', { textContent: desc }) : null),
@@ -130,15 +104,16 @@
   const pageTab = (page, tabs, first = tabs[0][0]) => (tabs.some(([id]) => id === ui.tabs[page]) ? ui.tabs[page] : first);
   const tabPanel = (id, on, ...kids) => el('div', { className: 'tabpanel', role: 'tabpanel', id, 'aria-labelledby': `tab-${on}` }, ...kids);
   const toggle = (label, hint, on, onflip, k) => el('div', { className: 'setting' },
-    el('span', { id: `lbl-${k}` }, label, hint ? el('small', { textContent: hint, className: hint.length > 52 ? 'wrap' : '' }) : null), // a long hint wraps instead of running off the row
+    el('span', { id: `lbl-${k}` }, label, hint ? el('small', { textContent: hint }) : null),
     el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': String(!!on), 'aria-labelledby': `lbl-${k}`, 'data-k': k, on: { click: onflip } }));
   // tips: { value: text } shown in a tooltip on hover or keyboard focus, and read out as the option's description.
-  const picks = (label, list, value, pick, k, tips = null) => el('div', { className: 'picks', role: 'radiogroup', 'aria-label': label },
-    list.map(([v, text]) => el('button', {
-      className: 'px chord', type: 'button', role: 'radio', 'aria-checked': String(v === value), tabIndex: v === value ? 0 : -1, 'data-k': `${k}:${v}`,
+  const picks = (label, list, value, pick, k, tips = null, hint = tips?.[value]) => el('div', { className: 'picks', role: 'radiogroup', 'aria-label': label },
+    list.map(([v, text, name]) => el('button', {
+      className: 'px chord', type: 'button', role: 'radio', 'aria-label': name, 'aria-checked': String(v === value), tabIndex: v === value ? 0 : -1, 'data-k': `${k}:${v}`,
       'data-tip': tips?.[v] ?? null, 'aria-describedby': tips?.[v] ? `tip-${k}-${v}` : null,
       on: { click: () => v !== value && pick(v) },
-    }, el('span', { className: 'px cap', textContent: text }), tips?.[v] ? el('span', { className: 'sr-only', id: `tip-${k}-${v}`, textContent: tips[v] }) : null)));
+    }, el('span', { className: 'px cap', textContent: text }), tips?.[v] ? el('span', { className: 'sr-only', id: `tip-${k}-${v}`, textContent: tips[v] }) : null)),
+    hint ? el('p', { className: 'why choice-hint', textContent: hint }) : null);
 
   // ---- tooltip: one box, by whatever has a data-tip under the pointer or keyboard focus ----
   // It can be hovered (it sits right against its control), Esc closes it, and it never covers its control.
@@ -168,7 +143,7 @@
   // A description cut to one line ("…") shows in full: on hover, and when its row's control has keyboard focus.
   const clipped = (n) => (n && n.scrollWidth > n.clientWidth ? n.textContent : null);
   document.addEventListener('pointerover', (e) => {
-    const d = e.target.closest?.('.setting > span small, .ghead p');
+    const d = e.target.closest?.('.pane p:not(.sub, .note), .pane small:not(.cmd)');
     if (d) { const full = clipped(d); if (full) d.dataset.tip = full; else delete d.dataset.tip; }
   }, true);
   document.addEventListener('pointerover', (e) => { const x = e.target.closest?.('[data-tip]'); if (x) showTip(x); else if (e.target.closest?.('#tip')) clearTimeout(tipTimer); });
@@ -213,14 +188,44 @@
   const geminiPrice = (c) => `About $${(c.per10s * 120).toFixed(2)} per 100 replies, billed to your Google AI Studio account (it has a free tier).`;
   const where = () => (state?.os === 'mac' ? 'your Keychain' : state?.os === 'win' ? 'Windows, encrypted for your account' : state?.os === 'linux' ? 'your keyring' : 'this computer');
 
+  const paths = {
+    close: 'M6 6l12 12M18 6L6 18',
+    down: 'M6 9l6 6 6-6',
+    next: 'M9 5l7 7-7 7',
+    send: 'M12 19V5M5 12l7-7 7 7',
+    plus: 'M5 12h14M12 5v14',
+    home: 'M3 10l9-8 9 8v10a1 1 0 01-1 1h-5v-7H9v7H4a1 1 0 01-1-1Z',
+    memory: 'M5 3h14v18l-7-5-7 5z',
+    abilities: 'M12 2c1 7 3 9 10 10-7 1-9 3-10 10-1-7-3-9-10-10 7-1 9-3 10-10Z',
+    list: 'M10 6h11M10 12h11M10 18h11M3 6l1.2 1.2L7 4.5M3 12l1.2 1.2L7 10M3 18l1.2 1.2L7 16',
+    snap: 'M8 3H4a1 1 0 00-1 1v4M16 3h4a1 1 0 011 1v4M21 16v4a1 1 0 01-1 1h-4M8 21H4a1 1 0 01-1-1v-4M9 12h6m-3-3v6',
+    ask: 'M5 4h14a2 2 0 012 2v10a2 2 0 01-2 2h-9l-6 4v-4a2 2 0 01-1-2V6a2 2 0 012-2Z',
+    globe: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M2 12h20M12 2c-6 4-6 16 0 20 6-4 6-16 0-20',
+    screen: 'M3 4h18v13H3zM12 17v4M8 21h8',
+    bad: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M12 7v6m0 4v.1',
+    power: 'M12 2v9M7 5a9 9 0 1010 0',
+    update: 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 00-15-3m-1 5a8 8 0 0015 3',
+    stop: 'M5 5h14v14H5z'
+  };
+  const icon = (name) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', paths[name]); svg.append(path);
+    return svg;
+  };
+  for (const page of ['home', 'memory', 'abilities']) $(`nav-${page}`).prepend(icon(page));
+  $('head-quit').prepend(icon('power'));
+  $('head-model').onclick = () => show('model', true);
   // ---------------------------------------------------------------- header
   function head() {
     const s = state.status;
-    $('led').className = `led${s.state === 'ready' ? ' on' : s.state === 'busy' ? ' busy' : ''}`;
     const now = $('now');
-    now.replaceChildren(el('b', { textContent: s.text }), state.hybrid?.active ? ` · ${modelName(state.hybrid.active)} (for this job)` : state.model ? ` · ${state.model.name}` : s.state === 'off' ? ' · Sign in on the Model page' : '');
-    now.title = now.textContent;
-    $('ver').textContent = `v${state.version}`;
+    now.dataset.state = s.state;
+    if (now.textContent !== s.text) now.textContent = s.text;
+    const model = state.hybrid?.active ? `${modelName(state.hybrid.active)} (this job)` : state.model?.name;
+    $('head-model').replaceChildren(model || 'Sign in on Model', icon('down'));
     updateButton();
     react();
     // The sidebar marks a page that needs you: no account to answer with.
@@ -241,10 +246,11 @@
       : fresh ? ['Up to date', `Roamies ${state.version} is up to date`, 'ghost', true]
       : u.result ? ['Check again', "Couldn't check for updates. Check again", 'ghost', false]
       : ['Check for updates', 'Check for updates', 'ghost', false];
-    b.hidden = false; b.textContent = label; b.disabled = off;
-    b.className = `px btn mini ${kind}`;
+    b.hidden = false; b.disabled = off;
+    b.replaceChildren(label === 'Check for updates' ? icon('update') : label);
+    b.className = kind;
     b.setAttribute('aria-label', aria);
-    b.title = u.result && !u.result.ok && !v && !u.checking ? u.result.error ?? "Couldn't check for updates." : '';
+    b.dataset.tip = u.result && !u.result.ok && !v && !u.checking ? u.result.error || aria : aria;
     clearTimeout(freshTimer);
     if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
   }
@@ -259,7 +265,7 @@
     quitTimer = setTimeout(unarmQuit, 4000);
   });
   const closeB = $('head-close');
-  closeB.innerHTML = pix('x');
+  closeB.append(icon('close'));
   closeB.addEventListener('click', hide);
   function mark(page, why) {
     const b = $(`nav-${page}`);
@@ -290,7 +296,6 @@
     if (!window.Roamie?.ditherKit) return null;
     const dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
     const ctx = canvas.getContext('2d');
     const z = ZOOM, unit = UNIT;
     w /= z; h /= z;
@@ -337,45 +342,70 @@
   }
   requestAnimationFrame(loop);
 
-  // The header's Roamie: your look, reacting to what's going on. A short line beside it when something changes.
+  // Keep look changes in the avatar so the header doesn't reflow.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
   const avatar = liveRoamie($('avatar'), 100, 74, { y: 0.55 });
-  const QUIPS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
   let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
   function quip(text, secs = 2.6) {
-    const q = $('saying'), n = $('by');
+    const q = $('saying');
     clearTimeout(quipTimer);
-    q.textContent = text; q.classList.add('on'); n.classList.add('quiet');
-    quipTimer = setTimeout(() => { q.classList.remove('on'); n.classList.remove('quiet'); }, secs * 1000);
+    q.textContent = text;
+    quipTimer = setTimeout(() => { q.textContent = ''; }, secs * 1000);
   }
   function react() {
     if (!avatar) return;
     avatar.pose = state.busy ? 'think' : state.status.state === 'off' ? 'concerned' : null;
-    if (seen.look && state.look !== seen.look) { avatar.setLook(state.look); avatar.act('wave'); quip(QUIPS[state.look] ?? 'Hi!'); }
-    else avatar.setLook(state.look);
+    avatar.setLook(state.look);
+    if (seen.look && state.look !== seen.look) avatar.act('wave');
     avatar.setForm(state.size);
     if (state.update.available && state.update.available !== seen.update && seen.look) { avatar.act('hype'); quip(`Roamies ${state.update.available} is here!`); }
     seen.look = state.look; seen.update = state.update.available;
   }
 
   // ---------------------------------------------------------------- Home
+  let question = '', request = 0, pending = null, usageOpen = false;
+  function asked(id, error) {
+    if (!pending || pending.id !== id) return;
+    clearTimeout(pending.timer);
+    if (!error && question === pending.draft) question = '';
+    pending = null;
+    if (tab === 'home') render('question');
+    if (error) note(error, true);
+    else hide();
+  }
+  function submitQuestion(e) {
+    e.preventDefault();
+    if (state.busy || pending) return;
+    const text = question.trim();
+    if (!text) return $('question').focus();
+    if (state.status.state === 'off') return show('model', true);
+    const id = ++request;
+    pending = { id, draft: question, timer: setTimeout(() => asked(id, 'No confirmation. Check recent activity before retrying.'), 10000) };
+    render('question');
+    invoke('sidecar_send', { msg: { type: 'panel_ask', id, text } })
+      .catch(() => asked(id, 'Could not send your question. Try again.'));
+  }
   function home() {
-    const u = state.update;
-    const mac = state.os === 'mac';
+    const mac = state.os === 'mac', disabled = state.busy || !!pending;
+    const quick = (name, label, id = name, away = true, off = false) =>
+      el('button', { type: 'button', 'data-k': id, disabled: off, on: { click: () => act(id, away) } }, icon(name), label);
+    const input = el('input', { id: 'question', value: question, autocomplete: 'off', maxLength: 2000, dir: 'auto',
+      placeholder: state.busy ? state.status.text : `Ask ${state.name}…`, 'aria-label': `Ask ${state.name}`,
+      on: { input: (e) => { question = e.target.value; } } });
     return [
-      el('div', { className: 'group' },
-        el('h2', { className: 'sr-only', textContent: 'Actions' }),
-        el('div', { className: 'actions' },
-          // askKeys: the type-to-ask shortcut (a tap of two modifier keys), so it can be learnt from the button.
-          btn('Ask', () => act('ask', true), { kind: u.available ? 'ghost' : 'primary', k: 'ask', disabled: state.busy,
-            aria: state.askKeys ? `Ask ${state.name}, or tap ${state.askKeys} anywhere` : `Ask ${state.name}`, title: state.askKeys ? `Or tap ${state.askKeys} anywhere` : null }),
-          btn('Show list', () => act('list', true), { k: 'list' }),
-          state.snap ?? mac ? btn('Ask about an area', () => act('snap', true), { k: 'snap' }) : null,
-          state.busy ? btn('Stop', () => act('stop'), { k: 'stop' }) : btn('New chat', () => act('new'), { k: 'new', disabled: !state.canNew, aria: 'Start a new conversation' }),
-          mac ? null : btn(`Show ${state.name}`, () => act('show', true), { k: 'show' }))),
+      el('div', { className: 'composer' },
+        el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
+          state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
+          el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
+            'aria-label': state.status.state === 'off' ? 'Sign in to ask' : 'Send question' }, icon('send'))),
+        el('div', { className: 'quick' },
+          (state.snap ?? mac) ? quick('snap', 'Ask about an area') : null,
+          quick('list', 'Show list'),
+          state.busy ? quick('stop', 'Stop', 'stop', false) : quick('plus', 'New chat', 'new', false, !state.canNew),
+          mac ? null : quick('screen', `Show ${state.name}`, 'show'))),
       state.recentActivity === false ? null : recentList(),
       usageGroup(),
-    ].flat();
+    ];
   }
   // Tokens used over time: today's input, output and cache hits, the last week as bars, and the 7- and 30-day
   // totals. From usage.jsonl in the data folder, which only ever holds counts and timings.
@@ -394,30 +424,34 @@
       const name = new Date(`${d.day}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short' }), said = `${name}: ${tokens(d.tokens)} tokens`;
       const bar = el('span', { className: 'usage-bar' });
       bar.style.height = d.tokens ? `${Math.max(8, Math.round((d.tokens / max) * 100))}%` : '0';
-      return el('li', { className: 'usage-day', 'data-tip': said },
+      return el('span', { className: 'usage-day', 'data-tip': said },
         el('span', { className: 'usage-track', 'aria-hidden': 'true' }, bar),
-        el('span', { className: 'd', 'aria-hidden': 'true', textContent: name.slice(0, 2) }),
         el('span', { className: 'sr-only', textContent: said }));
     };
-    return el('div', { className: 'group usage-group' },
-      el('div', { className: 'usage-row' },
-        el('div', { className: 'ghead' }, el('h2', { textContent: 'Tokens' }), el('p', { textContent: totals })),
-        days.some((d) => d.tokens) ? el('ul', { className: 'usage-week', 'aria-label': 'Tokens used each day, last 7 days' }, days.map(day)) : null),
-      el('div', { className: 'usage-cards' },
-        card('Input', tokens(u.input)),
-        card('Output', tokens(u.out)),
-        card('Cache hits', tokens(u.cacheRead)),
-        card('Requests', String(u.requests))));
+    const toggle = () => {
+      usageOpen = !usageOpen;
+      render('tokens');
+      if (usageOpen) $('usage-details').scrollIntoView({ block: 'nearest' });
+    };
+    return el('div', { className: 'usage-group' },
+      el('button', { type: 'button', className: 'usage-row', 'data-k': 'tokens', 'aria-expanded': String(usageOpen),
+        'aria-controls': 'usage-details', on: { click: toggle } },
+        el('strong', { textContent: 'Tokens' }),
+        el('span', { textContent: `${tokens(u.tokens)} ${state.usage ? 'today' : 'in 30 days'}` }),
+        el('span', { className: 'usage-week', 'aria-hidden': 'true' }, days.map(day)), icon('down')),
+      el('div', { className: 'group', id: 'usage-details', hidden: !usageOpen },
+        el('p', { className: 'why', textContent: totals }),
+        el('div', { className: 'usage-cards' }, card('Input', tokens(u.input)), card('Output', tokens(u.out)),
+          card('Cache hits', tokens(u.cacheRead)), card('Requests', String(u.requests)))));
   }
   function recentList() {
-    const { box, nav } = paged('recent', state.recent, (r) => el('li', { className: `item ${r.kind}` },
-      el('span', { className: 'mark', 'aria-hidden': 'true' }),
-      el('span', { className: 'text', dir: 'auto', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text, title: r.text }),
-      el('span', { className: 'meta', textContent: ago(r.at) })), { label: 'Recent' });
-    return [
-      el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('h2', { textContent: 'Recent' })), box),
-      foot(null, nav),
-    ];
+    const row = (r) => el('li', { className: `item ${r.kind}` },
+      icon(r.kind === 'bad' ? 'bad' : r.kind === 'ask' ? 'ask' : 'abilities'),
+      el('span', { className: 'text', dir: 'auto', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text }),
+      el('span', { className: 'meta', textContent: ago(r.at) }));
+    return el('div', { className: 'feed' }, el('div', { className: 'ghead' }, el('h2', { textContent: 'Recent activity' })),
+      state.recent.length ? el('ul', { id: 'activity', className: 'list', tabIndex: 0, 'aria-label': 'Recent activity' }, state.recent.map(row))
+        : el('p', { className: 'empty', textContent: EMPTY }));
   }
 
   // ---------------------------------------------------------------- pages of a long list
@@ -425,20 +459,21 @@
   const EMPTY = 'Nothing yet…';
   // pin: the index of a row that must stay in view (an open key field), whatever page that puts it on.
   function paged(key, items, row, { label, empty = EMPTY, id, pin = -1 } = {}) {
-    const per = ui.per[key] ?? 8, pages = Math.max(1, Math.ceil(items.length / per));
-    if (pin >= 0) ui.pg[key] = Math.floor(pin / per);
-    const pg = ui.pg[key] = Math.min(Math.max(0, ui.pg[key] ?? 0), pages - 1);
-    const shown = items.slice(pg * per, pg * per + per);
-    const box = el('div', { className: 'pagebox', 'data-pager': key, id },
-      shown.length ? el('ul', { className: 'list', 'aria-label': label }, shown.map(row)) : el('p', { className: 'empty', textContent: empty }));
-    return { box, nav: pages > 1 ? pager(key, pg, pages, label) : null };
+    const box = el('div', { className: 'pagebox', 'data-pager': key, 'data-pin': pin, id },
+      items.length ? el('ul', { className: 'list', 'aria-label': label }, items.map(row)) : el('p', { className: 'empty', textContent: empty }));
+    // Reserve the arrows' space before measuring, including a wrapped footer at larger text sizes.
+    return { box, nav: items.length > 1 ? pager(key, [0, 1], 0, label) : null };
   }
-  function pager(key, pg, pages, label) {
+  function pager(key, starts, pg, label) {
+    const pages = starts.length;
     const go = (d) => {
-      ui.pg[key] = pg + d; disarm();
+      ui.pg[key] = starts[pg + d]; disarm();
+      if (key === 'accounts') ui.key = null;
       // Keep focus on an arrow that still works at the end of the list.
       const edge = pg + d === 0 || pg + d === pages - 1;
       refresh(`${key}:${edge ? (d < 0 ? 'next' : 'prev') : d < 0 ? 'prev' : 'next'}`);
+      const area = $('pane-' + tab).querySelector('.page-body');
+      area.scrollTop = area.scrollHeight > area.clientHeight ? area.querySelector('.pagebox').offsetTop : 0;
     };
     return el('div', { className: 'pager', role: 'group', 'aria-label': `${label}: page ${pg + 1} of ${pages}` },
       btn('‹', () => go(-1), { kind: 'ghost mini', k: `${key}:prev`, disabled: pg === 0, aria: 'Previous page' }),
@@ -447,27 +482,33 @@
   }
   // The page's footer: something about the whole list on the left, the arrows on the right; none when both are empty.
   const foot = (left, nav, id) => (left || nav ? el('div', { className: 'pfoot', id }, el('div', { className: 'pfoot-l' }, left), nav) : null);
-  // How many rows fit in each list's box now; true when that changed (so it's drawn again). A plain row sets the
-  // size; a taller one (an open key field, a note under the row) takes its extra room off the page.
+  // Pack whole rows using their actual height. Only an oversized row or expanded form needs to scroll.
   function fit() {
-    let changed = false;
-    for (const box of document.querySelectorAll(`#pane-${tab} .pagebox`)) {
-      const rows = [...box.querySelectorAll('.list > li')].filter((r) => r.offsetHeight > 0); // not one being removed (hidden)
-      if (!rows.length || !box.clientHeight) continue;
-      const open = (r) => r.classList.contains('open');
-      const shut = rows.filter((r) => !open(r));
-      const unit = Math.min(...(shut.length ? shut : rows).map((r) => r.offsetHeight));
-      const over = (list) => list.reduce((n, r) => n + Math.max(0, r.offsetHeight - unit), 0);
-      // Regression: a taller row on one page (Ollama's note) made that page smaller, which moved every page and showed
-      // rows twice. For the same box, the size without open rows only ever shrinks, so the pages hold still.
-      const k = box.dataset.pager, h = box.clientHeight, seen = ui.base[k];
-      let base = Math.floor((h - over(shut)) / unit);
-      if (seen?.h === h && seen.unit === unit) base = Math.min(base, seen.n);
-      ui.base[k] = { h, unit, n: base };
-      const per = Math.max(3, base - Math.ceil(over(rows.filter(open)) / unit));
-      if (per !== ui.per[box.dataset.pager]) { ui.per[box.dataset.pager] = per; changed = true; }
+    const area = $('pane-' + tab).querySelector('.page-body');
+    const box = area?.querySelector('.pagebox'), list = box?.querySelector('.list');
+    if (!list || list.children.length < 2) {
+      if (box) ui.pg[box.dataset.pager] = 0;
+      return;
     }
-    return changed;
+    const key = box.dataset.pager, pin = Number(box.dataset.pin);
+    const rows = [...list.children], room = area.clientHeight - box.offsetTop - 1;
+    const starts = [0];
+    let top = rows[0].offsetTop;
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i].offsetTop + rows[i].offsetHeight - top > room) {
+        starts.push(i);
+        top = rows[i].offsetTop;
+      }
+    }
+    // Keep the first visible item (or the open account) on screen across size changes.
+    const anchor = pin >= 0 ? pin : ui.pg[key] ?? 0;
+    const pg = starts.findLastIndex(start => start <= anchor);
+    ui.pg[key] = pin >= 0 ? pin : starts[pg];
+    list.replaceChildren(...rows.slice(starts[pg], starts[pg + 1]));
+    const footer = area.nextElementSibling, nav = footer.querySelector('.pager');
+    if (starts.length > 1) nav.replaceWith(pager(key, starts, pg, list.getAttribute('aria-label')));
+    else if (footer.querySelector('.pfoot-l').childElementCount) nav.remove();
+    else footer.remove();
   }
 
   // ---------------------------------------------------------------- Memory
@@ -507,31 +548,31 @@
     const hits = q ? f.filter((x) => x.text.toLowerCase().includes(q)) : f;
     const { box, nav } = paged('facts', hits, (x) => el('li', { className: 'item mem' },
       el('span', { className: 'text', dir: 'auto', textContent: x.text, title: x.text }),
-      el('span', { className: 'row-btns icons' }, iconArmed('x', 'Forget', `forget:${x.id}`, `forget:${x.id}`, `Forget: ${x.text}`))), { label: 'What I remember', empty: q ? `No match for "${ui.q.trim()}".` : EMPTY, id: 'facts-box' });
-    // Search once there's more than a page: it looks through all of them, and the pages follow the matches.
-    const search = f.length > (ui.per.facts ?? 8) || q ? el('div', { className: 'find' }, el('span', { className: 'px field' },
-      el('input', { type: 'search', id: 'find-facts', value: ui.q, placeholder: `Search ${f.length} memories`, 'aria-label': 'Search what I remember', autocomplete: 'off', spellcheck: false,
+      el('span', { className: 'row-btns' }, armed('Forget', 'Confirm', `forget:${x.id}`, `forget:${x.id}`, `Forget: ${x.text}`))), { label: 'What I remember', empty: q ? `No match for "${ui.q.trim()}".` : 'Ask me to remember something, or choose “Get to know me”.', id: 'facts-box' });
+    const search = f.length || q ? el('div', { className: 'find' }, el('span', { className: 'px field' },
+      el('input', { type: 'search', id: 'find-facts', value: ui.q, placeholder: `Search ${f.length} memories`, 'aria-label': 'Search what I remember', 'data-k': 'find-facts', autocomplete: 'off', spellcheck: false,
         on: { input: (e) => { ui.q = e.target.value; ui.pg.facts = 0; refreshFacts(); }, keydown: (e) => { if (e.key === 'Escape' && ui.q) { e.preventDefault(); e.stopPropagation(); e.target.value = ui.q = ''; refreshFacts(); } } } }))) : null;
     return [
       el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-facts' }, search, box),
-      foot(f.length ? armed('Forget everything', `Forget all ${f.length}`, 'forget-all', 'forgetall:yes', `Forget all ${f.length} things I remember`) : null, nav, 'facts-foot'),
+      foot(f.length ? armed('Forget all', `Forget all ${f.length}`, 'forget-all', 'forgetall:yes', `Forget all ${f.length} things I remember`) : null, nav, 'facts-foot'),
     ];
   }
   // Searching redraws just the list and its footer, so the search field keeps its focus and caret.
-  function refreshFacts() {
+  function refreshFacts(resetScroll = true) {
     const [panel, ft] = factList(), box = $('facts-box');
     if (!box) return render();
     box.replaceWith(panel.querySelector('#facts-box'));
     const old = $('facts-foot');
     if (old && ft) old.replaceWith(ft); else if (old) old.remove(); else if (ft) $('mem-panel').after(ft);
-    if (fit()) refreshFacts();
+    fit();
+    if (resetScroll) $('mem-panel').closest('.page-body').scrollTop = 0;
   }
   function commitList() {
     const { box, nav } = paged('commits', state.commitments, (x) => el('li', { className: 'item mem' },
       el('span', { className: 'text', dir: 'auto', title: x.text }, x.text, x.when ? el('small', { className: x.overdue ? 'late' : '', textContent: x.overdue ? `Overdue · ${x.when}` : x.when }) : null),
-      el('span', { className: 'row-btns icons' },
-        iconArmed('tick', 'Done', `done:${x.id}`, `done:${x.id}`, `Done: ${x.text}`),
-        iconArmed('x', 'Drop', `drop:${x.id}`, `drop:${x.id}`, `Drop: ${x.text}`))), { label: 'Commitments' });
+      el('span', { className: 'row-btns' },
+        armed('Done', 'Confirm', `done:${x.id}`, `done:${x.id}`, `Done: ${x.text}`),
+        armed('Drop', 'Confirm', `drop:${x.id}`, `drop:${x.id}`, `Drop: ${x.text}`))), { label: 'Commitments', empty: 'No open commitments.' });
     const n = state.commitments.length;
     return [el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-commits' }, box), foot(n ? el('p', { className: 'usage', textContent: `${n} open` }) : null, nav)];
   }
@@ -565,7 +606,7 @@
     { k: `addkey:${p.id}`, aria: `${p.keySaved ? 'Change the' : 'Add a'} ${p.label} API key` });
 
   // Settings, one page per concern.
-  const SIZE_TIPS = { default: 'My full size.', small: 'Half my size, so I take less of your screen.', cursor: 'I become a little arrow pointer, like your cursor.' };
+  const SIZE_TIPS = { default: 'My full size.', small: 'I shrink to half size.', cursor: 'I turn into a small arrow.' };
   // The runnable models, one optgroup per signed-in provider, values 'provider:modelId'; `current` is the selected one ('' for none).
   // text: also the models that can't see images, in their own group per provider (subagents only).
   const modelOptgroups = (current, text = false) => state.providers.filter((p) => p.on).flatMap((p) => [
@@ -649,8 +690,8 @@
     const tabs = [['default', 'Default'], hybrid ? ['hybrid', 'Hybrid'] : null, crew ? ['crew', 'Subagents'] : null, backups ? ['backups', 'Backups'] : null, ['accounts', 'Accounts']].filter(Boolean);
     const t = pageTab('model', tabs, on.length ? 'default' : 'accounts');
     const head = el('div', { className: 'mhead' }, tabRow('Model', 'model-panel', tabs, t, (id) => { ui.tabs.model = id; }));
-    if (t === 'accounts') return [head, tabPanel('model-panel', t, el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('p', { textContent: 'Sign in to use their models.' })), box)), foot(null, nav)];
-    return [head, tabPanel('model-panel', t, ...(t === 'hybrid' ? [hybrid] : t === 'crew' ? [crew] : t === 'backups' ? [backups] : [group(null, 'Which AI answers you.', null,
+    if (t === 'accounts') return [head, tabPanel('model-panel', t, el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('p', { textContent: 'Sign in, add a key or link a server.' })), box)), foot(null, nav)];
+    return [head, tabPanel('model-panel', t, ...(t === 'hybrid' ? [hybrid] : t === 'crew' ? [crew] : t === 'backups' ? [backups] : [group('Chat model', null, null,
       select ?? el('p', { className: 'empty', textContent: 'Sign in on the Accounts tab first.' }),
       effortRow('default', model, true),
       toggle('Lite mode', 'For small or local models. Fewer features.', state.lite, () => act('lite'), 'lite'))]))];
@@ -663,7 +704,7 @@
     // The master switch: off leaves only the title, description and switch; on shows the job rows as well.
     const on = !!h.on;
     return el('div', { className: 'group' },
-      el('div', { className: 'ghead' }, el('p', { className: 'wrap', textContent: 'A different model for each kind of job.' }),
+      el('div', { className: 'ghead' }, el('p', { className: 'wrap', textContent: 'Choose a model for each job.' }),
         on && h.active ? el('p', { className: 'why', role: 'status', textContent: `Using ${modelName(h.active)} for this job` }) : null),
       toggle('Use hybrid models', 'Or name one: "use Opus for this".', on, () => act('hybrid'), 'hybrid'),
       on ? el('div', { className: 'setting' },
@@ -760,8 +801,8 @@
     const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
     return [head, tabPanel('look-panel', t, t === 'look'
-      ? group(null, 'Each look has its own name and voice.', null, lookTiles())
-      : group(null, 'How big I am on your screen.', null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
+      ? group(`Look: ${state.name}`, 'Each look has its own voice.', null, lookTiles())
+      : group('Size on screen', null, null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
   // them); hovering or focusing one makes it wave; picking it makes it cheer.
@@ -806,7 +847,7 @@
           el('select', { 'aria-label': 'VoiceStudio voice', 'data-k': 'studiovoice', on: { change: (e) => act(`studiovoice:${e.target.value}`) } },
             el('option', { value: 'default', textContent: 'Engine default', selected: !vs.voice || !voices.some((x) => x.id === vs.voice) }),
             voices.map((x) => el('option', { value: x.id, textContent: x.name, selected: x.id === vs.voice })))),
-        voices.length ? null : el('p', { className: 'why', textContent: 'Save a voice in VoiceStudio (clone or design one) to pick it here.' }),
+        voices.length ? null : el('p', { className: 'why', textContent: 'Save a voice in VoiceStudio first.' }),
       ) : null,
     ];
   }
@@ -834,38 +875,39 @@
     // Gemini can speak with the key the AI already has (the Model page), until the voice gets one of its own.
     const shared = tts === 'gemini' && hasKey && !!state.geminiShared;
     return [
-      group('Spoken replies', 'Hear me as well as read me.', null,
+      group('Replies', null, null,
         picks('Replies', [['text', 'Text only'], ['voice', 'Voice and text']], state.replies, (x) => {
           if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note(`Add a ${T} key to hear me talk.`); return; }
           act(`replies:${x}`);
-        }, 'replies', { text: 'I answer in writing only.', voice: `I say my answers out loud too, in the voice below${hasKey ? '' : `. Needs a ${T} key`}.` }),
-        volumeRow(),
-        el('p', { className: 'sub', textContent: 'Voice provider' }),
+        }, 'replies', { text: 'I answer in writing only.', voice: `I say my answers out loud too, in the voice below${hasKey ? '' : `. Needs a ${T} key`}.` }, state.replies === 'voice' ? 'Read replies aloud and show the text.' : 'Show replies without speaking.'),
+        state.replies === 'voice' ? volumeRow() : null),
+      group('Voice provider', null, null,
         picks('Voice provider', Object.entries(TTS_NAMES), tts, (x) => {
           if (x !== 'voicestudio' && !state[`${x}Key`]) { ui.key = x; note(`Add a ${TTS_NAMES[x]} key to hear me talk.`); } // its key field opens with it
           act(`tts:${x}`);
-        }, 'tts', { fish: 'A voice for each look, acted out with feeling. Billed to your Fish Audio account.', gemini: "Google's voices: pick one of 30. Billed to your Google AI Studio account.", voicestudio: 'The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.' }),
+        }, 'tts', { fish: 'A voice for each look, acted out with feeling. Billed to your Fish Audio account.', gemini: "Google's voices: pick one of 30. Billed to your Google AI Studio account.", voicestudio: 'The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.' },
+        { fish: 'Character voices billed by Fish Audio.', gemini: '30 voices billed by Google AI Studio.', voicestudio: 'Free voices on this computer.' }[tts]),
         local ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
         local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
           el('p', { className: 'sub', textContent: 'How much it speaks' }),
           picks('How much it speaks', [['short', 'Short'], ['medium', 'Medium'], ['full', 'Everything']], state.voice?.studioSpeak ?? 'short', (x) => act(`studiospeak_${x}`), 'studiospeak'),
-          el('p', { className: 'why wrap', textContent: 'VoiceStudio is slow. The full answer always shows as text.' })) : null,
+          el('p', { className: 'why wrap', textContent: 'The full reply always appears as text.' })) : null,
         tts === 'gemini' && hasKey && state.geminiVoices?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-voice' },
           el('p', { className: 'sub', textContent: `Voice for ${state.name}` }),
           el('span', { className: 'px field select' },
             el('select', { 'aria-label': 'Gemini voice', 'data-k': 'geminivoice', on: { change: (e) => act(`geminivoice:${e.target.value}`) } },
               state.geminiVoices.map((g) => el('option', { value: g.id, textContent: `${g.id} · ${g.style}`, selected: g.id === state.geminiVoice })))),
         ) : null,
-        tts === 'gemini' && hasKey && state.geminiModels?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-model' },
+        tts === 'gemini' && state.replies === 'voice' && hasKey && state.geminiModels?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-model' },
           el('p', { className: 'sub', textContent: 'Voice model' }),
           picks('Voice model', state.geminiModels.map((c) => [c.id, c.name]), state.geminiModel, (x) => act(`geminimodel:${x}`), 'geminimodel',
-            Object.fromEntries(state.geminiModels.map((c) => [c.id, `${GEMINI_WHY_LONG[c.id] ?? ''} ${geminiPrice(c)}`.trim()]))),
+            Object.fromEntries(state.geminiModels.map((c) => [c.id, `${GEMINI_WHY_LONG[c.id] ?? ''} ${geminiPrice(c)}`.trim()])), null),
           el('p', { className: 'why', textContent: GEMINI_WHY[state.geminiModel] ?? '' }),
         ) : null,
         tts === 'fish' && state.replies === 'voice' && state.fishModels?.length ? el('div', { className: 'reveal', 'data-anim': 'fish-model' },
           el('p', { className: 'sub', textContent: 'Voice model' }),
           picks('Voice model', state.fishModels.map((c) => [c.id, c.name]), state.fishModel, (x) => act(`fishmodel:${x}`), 'fishmodel',
-            Object.fromEntries(state.fishModels.map((c) => [c.id, `${WHY_LONG[c.id] ?? ''} ${price(c)}`.trim()]))),
+            Object.fromEntries(state.fishModels.map((c) => [c.id, `${WHY_LONG[c.id] ?? ''} ${price(c)}`.trim()])), null),
           el('p', { className: `why${state.fishFree ? ' late' : ''}`, textContent: state.fishFree ? "No credit left, so it's on Fish's free tier" : WHY[state.fishModel] ?? '' }),
           fishLongRows(),
           fishVoiceRow(),
@@ -877,7 +919,7 @@
             hasKey && !shared && ui.key !== tts ? armed('Remove', 'Confirm', `${tts}key-remove`, `${tts}key_remove`, `Remove the ${T} key`) : null)),
         local ? null : keyForm(tts, T, (key) => send({ type: `panel_${tts}key`, key }))),
       group('On screen', 'How long my replies stay up.', null,
-        toggle('Keep replies up', state.keepReplies ? 'They stay until you click them or press Esc.' : 'They go once you’ve had time to read them.', state.keepReplies, () => act('keepreplies'), 'keepreplies')),
+        toggle('Keep replies up', state.keepReplies ? 'Click a reply or press Esc to hide it.' : 'Replies fade after a short delay.', state.keepReplies, () => act('keepreplies'), 'keepreplies')),
     ];
   }
   // Long replies (#222): past a length, the rest of a reply goes on in a cheaper model, and replies I start myself
@@ -890,10 +932,10 @@
     return [
       el('p', { className: 'sub', textContent: 'Long replies' }),
       picks('Long replies', [['off', 'Same model'], ...cheaper.map((c) => [c.id, c.name])], on?.id ?? 'off', (x) => act(`fishlong:${x}`), 'fishlong',
-        { off: `Every reply is in ${all[at].name}.`, ...Object.fromEntries(cheaper.map((c) => [c.id, `A long reply goes on in ${c.name} past the length you pick. ${price(c)}`])) }),
+        { off: `Every reply is in ${all[at].name}.`, ...Object.fromEntries(cheaper.map((c) => [c.id, `A long reply goes on in ${c.name} past the length you pick. ${price(c)}`])) }, on ? null : `Every reply is in ${all[at].name}.`),
       on ? el('p', { className: 'sub', textContent: 'Switch after (characters)' }) : null,
       on ? picks('Switch after (characters)', state.fishLongAfters.map((n) => [String(n), String(n)]), String(after), (x) => act(`fishlongafter:${x}`), 'fishlongafter') : null,
-      on ? el('p', { className: 'why wrap', textContent: `The first ${after} characters of a reply are in ${all[at].name}, the rest in ${on.name}.` }) : null,
+      on ? el('p', { className: 'why wrap', textContent: `Switch to ${on.name} after ${after} characters.` }) : null,
       on ? toggle('Reminders and agent reports', `All in ${on.name}`, state.fishLongApp, () => act('fishlongapp'), 'fishlongapp') : null,
     ];
   }
@@ -954,28 +996,38 @@
     const tabs = [['talking', 'Talking'], ['handsfree', 'Hands-free']], t = pageTab('listening', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Listening', 'listen-panel', tabs, t, (id) => { ui.tabs.listening = id; }));
     return [head, tabPanel('listen-panel', t, t === 'talking'
-      ? group(null, 'Speak instead of typing.', null,
+      ? group('Voice input', null, null,
         toggle('Voice control', v.download
           ? (v.download.status === 'downloading' ? `Downloading the voice model… ${v.download.pct}%` : v.download.status === 'error' ? 'The download failed' : `Needs a ${v.download.size} download`)
           : v.keys ? `Hold ${v.keys} to talk` : 'Press your talk shortcut to talk', v.on, () => act('voice'), 'voice'),
         v.download && v.download.status !== 'downloading' ? el('div', { className: 'links' }, link(v.download.status === 'error' ? 'Retry the download' : `Download (${v.download.size})`, () => act('voicedl'), { k: 'voicedl' })) : null,
         micPicker(v),
-        v.mac ? toggle('Mute Mac while talking', 'Other sounds go quiet while you talk', v.mute, () => act('mutetalk'), 'mutetalk') : null,
+        v.mac && v.on ? toggle('Mute Mac while talking', 'Other sounds go quiet while you talk', v.mute, () => act('mutetalk'), 'mutetalk') : null,
         v.mac && v.on ? speakPicker(v) : null)
       : group(null, 'When the mic opens without a key.', null,
         toggle('Auto-listen', needs(v.listenEvery ? 'Mic opens after every spoken reply.' : 'Mic opens when I ask you something.'), v.autoListen, () => act('autolisten'), 'autolisten'),
         toggle('Live conversation', needs(v.wake ? 'Say the wake word or “let’s talk”, then just keep talking. Bye, Esc or a pause ends it.' : 'Say “let’s talk”, then just keep talking. Bye, Esc or a pause ends it.'), v.liveVoice, () => act('livevoice'), 'livevoice'),
-        v.autoListen && v.listenChoices ? el('div', { className: 'reveal', 'data-anim': 'listen-more' },
-          toggle('After every reply', needs('Not just questions, so you can keep talking.'), v.listenEvery, () => act('listenevery'), 'listenevery'),
+        v.on && v.autoListen && v.listenChoices ? el('div', { className: 'reveal', 'data-anim': 'listen-more' },
+          toggle('After every reply', needs('Keep talking after any reply.'), v.listenEvery, () => act('listenevery'), 'listenevery'),
           el('p', { className: 'sub', textContent: 'Mic waits for you' }),
           picks('Mic waits for you', v.listenChoices.map((s) => [String(s), `${s} s`]), String(v.listenSecs), (x) => act(`listensecs:${x}`), 'listensecs')) : null,
-        toggle('Listen after reminders', needs('Mic opens after a reminder, so you can say “snooze 10 minutes”.'), v.snoozeListen, () => act('snoozelisten'), 'snoozelisten'),
+        toggle('Listen after reminders', needs('Say “snooze 10 minutes” after a reminder.'), v.snoozeListen, () => act('snoozelisten'), 'snoozelisten'),
         v.wake ? toggle('Wake word', needs(`Say “Hey ${v.wakeName || 'Roamies'}” to talk. Mic stays on.`), v.wakeWord, () => act('wakeword'), 'wakeword') : null,
-        v.wake ? el('div', { className: 'setting' }, el('span', {}, 'Wake word name', el('small', { textContent: `Hey ${v.wakeName || 'Roamies'}` })),
+        v.wake && v.wakeWord ? el('div', { className: 'setting' }, el('span', {}, 'Wake word name', el('small', { textContent: `Hey ${v.wakeName || 'Roamies'}` })),
           link('Change', () => act('wakename'), { k: 'wakename', aria: 'Change the wake word name' })) : null))];
   }
   // The keys that work from anywhere. On Wayland no app may hold its own, so it lists the commands to bind instead.
   const SHORTCUT_LABELS = { summon: 'Show or hide me', snap: 'Ask about an area', list: 'Your list' };
+  const MOD_SYMBOL = { control: '⌃', option: '⌥', shift: '⇧', command: '⌘' };
+  function shortcutPicks(label, key, { pairs, value }) {
+    const mac = state.os === 'mac';
+    const options = pairs.map(([id, name]) => [id, mac && id !== 'off' ? id.split('+').map(k => MOD_SYMBOL[k]).join('') : name, name]);
+    const hints = Object.fromEntries(pairs.map(([id, name]) => [id, id === 'off' ? 'You can still type on Home.'
+      : key === 'write' ? `Tap ${name}.` : id === state.writeKeys?.value ? `${name} swaps the two shortcuts.` : `Hold ${name} to talk.`]));
+    const choices = picks(label, options, value, id => act(`${key}:${id}`), key, hints);
+    if (mac) choices.classList.add('keys-mac');
+    return choices;
+  }
   function shortcutsPage() {
     const b = state.bind, sc = state.shortcuts, w = state.writeKeys;
     if (b) {
@@ -986,14 +1038,11 @@
     }
     if (!sc) return [group('Shortcuts', 'This computer doesn’t allow shortcuts that work from anywhere.', null)];
     return [
-      sc.talk ? group('Talk', 'Hold two keys to talk. Tap them to talk hands-free.', null,
-        picks('Talk keys', sc.talk.pairs, sc.talk.value, (x) => act(`talk:${x}`), 'talk',
-          Object.fromEntries(sc.talk.pairs.map(([id, keys]) => [id, `Hold ${keys} to talk. If they’re your typing keys, the two swap.`])))) : null,
-      w ? group('Type to me', 'Tap two keys together to open a text box by the cursor.', null,
-        picks('Type-to-ask keys', [...w.pairs, ['off', 'Off']], w.value, (x) => act(`write:${x}`), 'write',
-          Object.fromEntries([...w.pairs.map(([id, keys]) => [id, `Tap ${keys} together, anywhere, to type to me.`]),
-            ['off', 'No tap opens the text box, so the keys stay free for other apps. The Ask button on Home still opens it.']]))) : null,
-      group('Other keys', 'Press Change, then the new keys. Esc cancels.', null,
+      sc.talk ? group('Talk', 'Tap for hands-free mode.', null,
+        shortcutPicks('Talk keys', 'talk', sc.talk)) : null,
+      w ? group('Type to me', 'Type beside the cursor.', null,
+        shortcutPicks('Type-to-ask keys', 'write', { ...w, pairs: [...w.pairs, ['off', 'Off']] })) : null,
+      group('Other keys', 'Press Esc to cancel.', null,
         sc.keys.map(({ id, words }) => {
           const rec = ui.rec === id, label = SHORTCUT_LABELS[id] ?? id;
           return el('div', { className: `setting${rec ? ' recording' : ''}` },
@@ -1006,9 +1055,9 @@
   function routinesTab() {
     const f = state.focus;
     return { body: [
-      group(null, 'Things I do on my own through the day.', null,
-        state.brief ? toggle('Morning briefing', 'The first time you talk to me each day, I start with what’s due.', state.brief.on, () => act('morningbrief'), 'morningbrief') : null,
-        state.brief?.on && state.brief.canTodoist ? toggle('Include Todoist', 'I read your Todoist window (opening it if needed). Stay signed in.', state.brief.todoist, () => act('brieftodoist'), 'brieftodoist') : null,
+      group('Daily routines', null, null,
+        state.brief ? toggle('Morning briefing', 'Start each day with what’s due.', state.brief.on, () => act('morningbrief'), 'morningbrief') : null,
+        state.brief?.on && state.brief.canTodoist ? toggle('Include Todoist', 'I open Todoist to read tasks. Stay signed in.', state.brief.todoist, () => act('brieftodoist'), 'brieftodoist') : null,
         f ? el('div', { className: 'setting' },
           el('span', {}, f.until ? 'Focus block running' : 'Focus distractions',
             el('small', { className: 'wrap', textContent: f.until ? `Until ${new Date(f.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${f.task ? ` · ${f.task}` : ''}` : `Say “focus for 30 minutes”. I watch for: ${f.list.slice(0, 4).join(', ')}${f.list.length > 4 ? '…' : ''}` })),
@@ -1019,7 +1068,7 @@
   // Work an agent does at set times. They're made by asking (schedule_job); here they're run, paused or removed.
   function jobGroup() {
     const jobs = state.jobs ?? [];
-    return group('Scheduled jobs', 'Work an agent does for you at set times. Ask me to schedule one.', jobs.length || null,
+    return group('Scheduled jobs', 'Ask me to schedule a recurring task.', jobs.length || null,
       jobs.length ? el('ul', { className: 'list', 'aria-label': 'Scheduled jobs' }, jobs.map((j) => el('li', { className: 'item mem' },
         el('span', { className: 'text', dir: 'auto', title: j.title }, j.title,
           el('small', { textContent: `${j.next}${j.repeat ? ` · ↻ ${j.repeat}` : ''}` }),
@@ -1059,8 +1108,8 @@
     }, { label: 'Connections', empty: 'No apps connected yet.' });
     return {
       body: [
-        group(null, 'Apps like Linear and Notion I can use for you.', null,
-          toggle('Allow every connection', 'No asking first. Deleting, sending or paying still asks.', !!state.trustAll, () => act('mcp:trustall'), 'trustall')),
+        group('App permissions', null, null,
+          toggle('Allow every connection', 'I still ask to delete, send or pay.', !!state.trustAll, () => act('mcp:trustall'), 'trustall')),
         el('div', { className: 'group paged' }, box),
       ],
       foot: foot(btn('Connect an app', () => act('askconnect', true), { k: 'askconnect' }), nav),
@@ -1069,21 +1118,25 @@
   // What I may do, and when I start.
   function generalPage() {
     return [
-      group('General', 'What I may do, and when I start.', null,
+      group('App preferences', null, null,
         toggle('Sound effects', null, state.sound, () => act('sound'), 'sound'),
-        state.notch != null ? group('Where I appear', 'Beside your cursor, or from the top of the screen.', null,
-          picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
-            { off: 'Everything beside your cursor, as usual.', spread: 'Everything in the notch, widening sideways.', drop: state.notchReal ? 'Everything in a capsule that drops from the notch.' : 'Everything in a capsule at the top of the screen.' })) : null,
-        state.gameMode != null ? toggle('Game mode', 'In a fullscreen game, I move to a panel at the edge of the screen.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
-        toggle('Allow file edits and commands', 'Change files and run commands', state.actions, () => act('actions'), 'actions'),
-        state.actions ? toggle('Skip Allow prompts', 'Go ahead without asking first. Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
-        state.recentActivity != null ? toggle('Recent activity', 'Keep a list of what you asked and what I did on Home, until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
-        state.learnSkills != null ? toggle('Learn skills', 'After a long task that worked, I keep the how-to for next time.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
         state.login ? toggle('Open at login', null, state.login.on, () => act('login'), 'login') : null,
-        state.sync ? el('div', { className: 'setting' },
-          el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory with your other computer' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
+        state.notch != null ? group('Where I appear', null, null,
+          picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
+            { off: 'I follow your cursor.', spread: 'I expand sideways from the notch.', drop: state.notchReal ? 'I drop down from the notch.' : 'I appear at the top of the screen.' })) : null,
+        state.gameMode != null ? toggle('Game mode', 'I move to the edge in fullscreen games.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
+      ),
+      group('Permissions', null, null,
+        toggle('Allow file edits and commands', null, state.actions, () => act('actions'), 'actions'),
+        state.actions ? toggle('Skip Allow prompts', 'Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+        state.recentActivity != null ? toggle('Recent activity', 'Show history on Home until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
+        state.learnSkills != null ? toggle('Learn skills', 'Save steps from successful long tasks.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
+      ),
+      state.sync ? group('Memory sync', null, null,
+        el('div', { className: 'setting' },
+          el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory across devices.' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
           state.sync.dir ? [state.sync.paused ? link('Sync anyway', () => act('syncallow'), { k: 'syncallow', danger: true, aria: 'Sync anyway, removing those items on every computer' }) : null,
-            link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })) : null),
+            link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' }))) : null,
     ];
   }
   // Who made Roamies: Ken, live (he's drawn like the looks but isn't one), and where to find him.
@@ -1108,17 +1161,19 @@
   }
   function aboutPage() {
     return [
-      group('Made by', null, null, maker(),
-        KEN.map(([label, hint, url, aria]) => el('div', { className: 'setting' },
-          el('span', {}, label, el('small', { textContent: hint })),
-          link('Open', () => send({ type: 'open_link', url }), { k: `ken-${label.toLowerCase()}`, aria })))),
       group('Help', null, null,
         el('div', { className: 'links' },
-          link('Setup guide', () => act('setup', true), { k: 'setup' }),
+          link('Setup guide', () => act('setup', true), { k: 'setup' }))),
+      group('Diagnostics', null, null,
+        el('div', { className: 'links' },
           link('Show logs', () => act('logs'), { k: 'logs' }),
           link('Save diagnostics', () => act('diagnostics'), { k: 'diagnostics', aria: 'Save a diagnostics file to send when something goes wrong' }),
           // Only once there is one: the latest error anyone saw, in full, for pasting into a report.
           state.problem ? link('Copy last error', copyProblem, { k: 'copy-problem' }) : null)),
+      group('Made by', null, null, maker(),
+        KEN.map(([label, hint, url, aria]) => el('div', { className: 'setting' },
+          el('span', {}, label, el('small', { textContent: hint })),
+          link('Open', () => send({ type: 'open_link', url }), { k: `ken-${label.toLowerCase()}`, aria })))),
     ];
   }
 
@@ -1153,38 +1208,59 @@
     return [
       el('div', { className: 'group paged' }, el('div', { className: 'ghead' },
         el('h2', {}, "What's new", el('span', { className: 'n', textContent: `v${now}` })),
-        el('p', { textContent: lit ? `The lit ${lit === 1 ? 'one is' : `${lit} are`} what's new in this update.` : 'Everything I changed lately, newest first.' })), box),
+        el('p', { textContent: lit ? `${lit} ${lit === 1 ? 'change' : 'changes'} in this update, highlighted below.` : 'Latest changes first.' })), box),
       foot(null, nav),
     ];
   }
 
   // ---------------------------------------------------------------- render
   const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
-  // Pages by tab name, in a Map so no name can reach an object's built-in methods.
-  const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
     const active = document.activeElement;
-    // Never rebuild under someone typing a key: catch up when they leave the field.
-    if (!focusKey && !animate && active?.tagName === 'INPUT' && active.closest('.pane')) { deferred = true; return; }
-    deferred = false;
-    const keep = focusKey ?? active?.dataset?.k ?? (active?.id?.startsWith('key-') ? active.id : null);
-    hideTip();
-    const scroll = $('pane-' + tab).closest('.body').scrollTop;
     head();
+    const typing = active?.id === 'question' && tab === 'home' && !focusKey && !animate;
+    // Refit around a focused search field without replacing it or moving its caret.
+    if (active?.id === 'find-facts' && !focusKey && !animate && tab === 'memory' && ui.mtab === 'facts') return refreshFacts(false);
+    // Never rebuild under someone typing a key: catch up when they leave the field.
+    if (!typing && !focusKey && !animate && active?.tagName === 'INPUT' && active.closest('.pane')) { deferred = true; return; }
+    deferred = false;
+    const keep = focusKey ?? active?.dataset?.k ?? (active?.closest('.pane') ? active.id : null);
+    hideTip();
     const pane = $(`pane-${tab}`);
+    const scroll = (pane.querySelector('.page-body') ?? pane).scrollTop, activityScroll = $('activity')?.scrollTop;
+    const field = ui.key && pane.querySelector(`#key-${CSS.escape(ui.key)}`);
+    const draft = field?.value;
     const same = render.tab === tab; render.tab = tab;
     const before = new Set([...pane.querySelectorAll('[data-anim]')].filter(shown).map((n) => n.dataset.anim));
-    // A page with a list fits it to the room left and pages it; any other page scrolls.
-    const found = PAGES.get(tab);
-    const page = typeof found === 'function' ? found : home;
-    const draw = () => { pane.replaceChildren(...page().flat().filter(Boolean));
-    pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); };
-    draw();
-    // Lists show as many rows as fit: drawn once to measure, again if a different number fits.
-    if (fit()) draw();
-    pane.closest('.body').scrollTop = scroll;
+    const page = PANES[tab];
+    const content = page().flat().filter(Boolean);
+    const footer = content.at(-1)?.classList.contains('pfoot') ? content.pop() : null;
+    const paged = !!footer || content.some(n => n.querySelector('.pagebox'));
+    const scroller = paged ? el('div', { className: 'page-body' }, ...content) : pane;
+    pane.classList.toggle('paged', paged);
+    if (typing) {
+      // Keep the live input attached for composition, selection and native undo.
+      const [composer, ...rest] = content, form = composer.querySelector('form'), input = form.querySelector('input');
+      active.placeholder = input.placeholder;
+      active.setAttribute('aria-label', input.getAttribute('aria-label'));
+      const updateAfter = (node, ...siblings) => {
+        while (node.nextElementSibling) node.nextElementSibling.remove();
+        node.after(...siblings);
+      };
+      updateAfter(active, ...Array.from(form.children).slice(1));
+      updateAfter(active.parentElement, composer.querySelector('.quick'));
+      updateAfter(active.closest('.composer'), ...rest);
+    } else pane.replaceChildren(...(paged ? [scroller, footer].filter(Boolean) : content));
+    keepGone();
+    fit();
+    if (draft && ui.key) {
+      const input = pane.querySelector(`#key-${CSS.escape(ui.key)}`);
+      if (input) input.value = draft;
+    }
+    if (activityScroll && $('activity')) $('activity').scrollTop = activityScroll;
+    scroller.scrollTop = focusKey?.startsWith('tab-') ? 0 : scroll;
     if (same && !animate) for (const n of pane.querySelectorAll('[data-anim]')) if (shown(n) && !before.has(n.dataset.anim)) grow(n, true);
     // Rows fill in one after another (a page's worth; the rest come with the last), only when it opens or
     // the tab changes, never on the updates that arrive while it's open.
@@ -1194,12 +1270,17 @@
       for (const n of pane.children) { n.style.setProperty('--i', Math.min(i++, 10)); for (const li of n.querySelectorAll('.list > li')) li.style.setProperty('--i', Math.min(i++, 10)); }
       clearTimeout(render.t); render.t = setTimeout(() => pane.classList.remove('enter'), 600);
     }
-    if (keep) (document.querySelector(`.pane [data-k="${CSS.escape(keep)}"]`) ?? document.getElementById(keep))?.focus();
+    if (keep && !typing) pane.querySelector(`[data-k="${CSS.escape(keep)}"], #${CSS.escape(keep)}`)?.focus({ preventScroll: !focusKey });
   }
   document.addEventListener('focusout', (e) => { if (deferred && e.target.tagName === 'INPUT') setTimeout(() => deferred && render(), 0); });
   // The window changes size with the screen it opens on: as many rows as fit there.
   let resizeTimer = 0;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state && render(), 120); });
+
+  // A status message or text zoom can change the space for rows without a window resize.
+  const refit = () => { if (state && $('pane-' + tab).classList.contains('paged')) render(); };
+  if (window.ResizeObserver) new ResizeObserver(refit).observe(document.querySelector('.split'));
+  document.fonts?.ready.then(refit);
 
   // copy: the app has the full error behind this line; Copy details puts it on the clipboard (and the note stays
   // up longer, to leave time to press it).
@@ -1227,11 +1308,12 @@
       if (t === name) navi(t).setAttribute('aria-current', 'page'); else navi(t).removeAttribute('aria-current');
       $(`pane-${t}`).hidden = t !== name;
     }
-    $('pane-' + name).closest('.body').scrollTop = 0;
+    if (changed) $('pane-' + name).scrollTop = 0;
     render(null, changed);
     const t = navi(name);
     if (changed) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
     if (focus) t.focus();
+    t.scrollIntoView({ block: 'nearest' });
   }
   document.querySelector('.side').addEventListener('animationend', (e) => e.target.classList.remove('ping'));
   for (const t of TABS) navi(t).addEventListener('click', () => show(t));
@@ -1309,9 +1391,13 @@
   // A click anywhere else puts an armed Confirm back.
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest?.('#head-quit')) unarmQuit();
-    if (ui.arm && !e.target.closest?.('.arm[aria-pressed="true"], .ibtn[aria-pressed="true"]')) {
-      const text = document.querySelector('.pane .arm[aria-pressed="true"]');
-      disarm(); calmIcons(); if (text) render(); // a tick or X goes back in place, so it can ease back
+    if (ui.arm && !e.target.closest?.('.arm[aria-pressed="true"]')) {
+      const b = document.querySelector('.pane .arm[aria-pressed="true"]');
+      disarm();
+      if (b) {
+        b.setAttribute('aria-pressed', 'false');
+        b.setAttribute('aria-label', b.getAttribute('aria-label').replace(/^Confirm: /, ''));
+      }
     }
   }, true);
 
@@ -1323,6 +1409,7 @@
       render(null, first);
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
+    else if (m.kind === 'asked') asked(m.id, m.error);
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? 'Copied the error details. Paste them into your report.' : "Couldn't copy the error details. Try Save diagnostics.", !m.ok);
     else if (m.kind === 'copied') {
@@ -1345,9 +1432,9 @@
       status: { state: 'ready', text: 'Ready' }, busy: false, canNew: true,
       model: q.has('effort') ? { provider: 'local', id: 'local/gpu-box/qwen3', name: 'Qwen3', providerLabel: 'Local models' } : { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
       providers: [
-        { id: 'anthropic', label: 'Anthropic', on: true, method: 'oauth', key: true, signedIn: true, models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', levels: CLAUDE_LEVELS }, { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', levels: CLAUDE_LEVELS }] },
+        { id: 'anthropic', label: 'Anthropic', on: true, method: 'oauth', key: true, signedIn: true, models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', levels: CLAUDE_LEVELS }, { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', levels: CLAUDE_LEVELS }] },
         { id: 'openai', label: 'OpenAI', on: false, method: 'oauth', key: true, models: [] },
-        { id: 'gemini', label: 'Gemini', on: true, method: 'key', key: true, keySaved: true, models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', levels: ['high'] }] },
+        { id: 'gemini', label: 'Gemini', on: true, method: 'key', key: true, keySaved: true, models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', levels: ['high'] }, { id: 'gemini-4-neon', name: 'Gemini 4 Neon', levels: ['high'] }] },
         { id: 'moonshot', label: 'Kimi (Moonshot)', on: false, method: 'key', models: [], kinds: [
           { id: 'kimi-code', label: 'Kimi Code', billing: 'Uses your Kimi Code plan. Create the key in the Kimi Code Console.' },
           { id: 'moonshot', label: 'Moonshot', billing: 'Pay-per-token from platform.moonshot.ai.' }] },
@@ -1400,14 +1487,14 @@
       // Hybrid models: a job on a model picked here (the sidecar sends these; active is the one a heavy job is on right now).
       hybrid: { on: true, jobs: [
         { kind: 'code', label: 'Coding and commands', value: '' },
-        { kind: 'computer', label: 'Computer use', value: 'anthropic:claude-sonnet-5' },
+        { kind: 'computer', label: 'Computer use', value: 'anthropic:claude-sonnet-5-5' },
         { kind: 'web', label: 'Web research', value: '' },
         { kind: 'draw', label: 'Drawing', value: '' },
         { kind: 'agents', label: 'Background agents', value: '' } ], active: '' },
       // Subagents: Scout has its own model, Builder follows hybrid's coding model (none set here, so it is off the crew).
       subagents: { on: true, delegate: 'auto', crew: [
         { id: 'scout', label: 'Scout', hint: 'Web research.', value: 'gemini:gemini-3.8-flash', via: 'own', uses: 'gemini:gemini-3.8-flash' },
-        { id: 'builder', label: 'Builder', hint: 'Code, pages and scripts.', value: '', via: 'hybrid', uses: 'anthropic:claude-sonnet-5' },
+        { id: 'builder', label: 'Builder', hint: 'Code, pages and scripts.', value: '', via: 'hybrid', uses: 'anthropic:claude-sonnet-5-5' },
         { id: 'writer', label: 'Writer', hint: 'Documents, slides and copy.', value: '', via: '', uses: '' } ] },
       // If a limit is reached: backups 1 and 2 (the Gemini model is free while Claude is at its limit, so it's in use).
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
@@ -1419,7 +1506,13 @@
       intro: false,
     };
     if (q.has('busy')) Object.assign(s, { busy: true, status: { state: 'busy', text: 'Reading notes.md' } });
-    if (q.has('empty')) Object.assign(s, { recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], usage: null });
+    if (q.has('signedout')) {
+      Object.assign(s, { model: null, status: { state: 'off', text: 'Not signed in' } });
+      for (const p of s.providers) p.on = p.signedIn = p.keySaved = false;
+    }
+    if (q.has('permissions')) Object.assign(s, { actions: true, sync: { dir: '/sample/Shared', paused: true, error: 'Confirm before removing synced items.' } });
+    if (q.has('wayland')) s.bind = { ask: 'roamies --ask', talk: 'roamies --talk' };
+    if (q.has('empty')) Object.assign(s, { usageTotals: null, recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], usage: null });
     if (q.has('many')) {
       const things = ['Prefers short answers', 'Drinks oat flat whites', 'Works late on Thursdays', 'Has a cat called Miso', 'Training for a 10k in March', 'Learning Japanese', 'Uses Figma for design', 'Ships on Fridays', 'Allergic to peanuts', 'Sister is called Ana'];
       s.facts = Array.from({ length: 100 }, (_, i) => ({ id: `f${i}`, text: `${things[i % things.length]}${i >= things.length ? ` (${Math.floor(i / things.length) + 1})` : ''}` }));
@@ -1450,13 +1543,24 @@
     setTimeout(() => window.__panel({ kind: 'state', state: s }), 0);
     return async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
-      console.log('[preview] would send', JSON.stringify(args.msg));
+      if (args.msg?.type === 'panel_ask') {
+        const { text, id } = args.msg;
+        const error = q.has('fail') ? 'Could not send your question. Try again.' : null;
+        setTimeout(() => {
+          if (!error) s.recent.unshift({ kind: 'ask', text, at: Date.now() });
+          window.__panel({ kind: 'asked', id, error });
+        }, 150);
+        return;
+      }
       // A look change comes back as new state, as from the sidecar, so the Roamie's reaction can be seen.
       if (args.msg?.type === 'copy_problem') setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
       const id = args.msg?.id ?? '';
       if (id.startsWith('size:')) { s.size = id.slice(5); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('tts:')) { s.tts = id.slice(4); s.studio = s.tts === 'voicestudio' ? STUDIO[q.get('studio')] ?? STUDIO.on : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('studiovoice:') && s.studio) { s.studio.voice = id.slice(12) === 'default' ? null : id.slice(12); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      const toggleKey = { voice: 'on', wakeword: 'wakeWord' }[id];
+      if (toggleKey) { s.voice[toggleKey] = !s.voice[toggleKey]; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('replies:')) { s.replies = id.slice(8); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'lite') { s.lite = !s.lite; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'keepreplies') { s.keepReplies = !s.keepReplies; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('fishmodel:')) { s.fishModel = id.slice(10); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

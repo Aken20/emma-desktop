@@ -22,12 +22,24 @@ assert.equal(voices.rita, '84aadb575ed74e9aa44ba7ab8619d1a1');
 assert.equal(voices.ultren, '06cfdb3653a4496983d6ad77f98cc184');
 assert.equal(voices.glayos, 'ee885900b0874d12b1c3439d1e56cc95');
 for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}']`), `the setup guide offers ${label}`);
-// Each look greets you in its voice when picked, with the words Settings and the setup guide show.
+// Spoken greetings match the setup guide; the Settings header only waves.
 {
   const obj = (text, name) => new Function(`return ${text.match(new RegExp(`const ${name} = (\\{[^}]*\\})`))[1]}`)();
   const said = obj(side, 'LOOK_GREETINGS');
   assert.deepEqual(Object.keys(said), looks.map((m) => m[1]), 'a greeting for every look');
-  assert.deepEqual(obj(src('../../../panel/panel.js'), 'QUIPS'), said, 'Settings shows the spoken greeting');
+  const panel = src('../../../panel/panel.js');
+  const react = new Function('avatar', 'state', 'seen', 'quip', `${panel.match(/function react\(\) \{[\s\S]*?\n  \}/)[0]}\nreact();`);
+  const seen = {}, lines = [], actions = [];
+  const avatar = { setLook(id) { this.look = id; }, setForm() {}, act: (name) => actions.push(name) };
+  for (const [i, [, look]] of looks.entries()) {
+    react(avatar, { look, status: {}, update: {} }, seen, (line) => lines.push(line));
+    assert.equal(avatar.look, look);
+    assert.equal(actions.length, i, 'wave only when switching looks');
+    assert.deepEqual(lines, [], 'switching looks does not add a header line');
+  }
+  assert.ok(actions.every((name) => name === 'wave'));
+  react(avatar, { look: avatar.look, status: {}, update: { available: '1.2.3' } }, seen, (line) => lines.push(line));
+  assert.deepEqual(lines, ['Roamies 1.2.3 is here!'], 'update notices still appear');
   assert.deepEqual(obj(guide, 'LOOK_QUIPS'), said, 'the setup guide shows the spoken greeting');
   const set = side.slice(side.indexOf('function setLook('), side.indexOf('\n}\n', side.indexOf('function setLook(')));
   assert.match(set, /if \(changed && VOICE_ON\(\) && !busy\)/, 'only for a new look, with voice on, and not over a reply');
@@ -71,6 +83,12 @@ assert.match(src('../../../desktop.html'), /canvas \{[^}]*-webkit-user-select: n
   assert.match(rel, /if \(pen\.follow && presence\.ptr\) station\.byCursor = presence\.ptr\.slice\(\)/, 'release() goes back to following');
 }
 
+// Vector hands read Roamie.glass during the greeting, including outside the desktop overlay.
+for (const page of ['panel', 'onboarding']) {
+  const html = src(`../../../${page}/index.html`);
+  assert.match(html, /roamies\/core\.js[^]*roamies\/glass\.js[^]*roamies\/10-dither\.js/, `${page} loads the drawing palette before the avatar`);
+}
+
 // The bubbles, tags and step list draw with glass.js, so the overlay loads it before them.
 {
   const page = src('../../../desktop.html'), at = (f) => page.indexOf(`roamies/${f}`);
@@ -99,3 +117,41 @@ for (const who of ['anime', 'sarah', 'adrian', 'rita', 'ultren', 'glayos']) {
 // A Fish voice ID the user pasted for a look wins over the look's own (#133), and only through fishVoiceId.
 assert.match(side, /const lookVoice = \(\) => config\.fishVoices\?\.\[config\.look\] \?\? \(LOOKS/);
 assert.match(side, /const id = raw == null \? null : fishVoiceId\(raw\);/);
+
+// Exercise the desktop vector path, not just the cell fallback used above.
+{
+  const R = {};
+  class Path2D {
+    constructor(d) { assert.doesNotMatch(d, /NaN|Infinity|undefined/); this.d = d; }
+  }
+  for (const file of ['people', 'jarvis']) new Function('window', 'Path2D', src(`../../../roamies/${file}.js`))({ Roamie: R }, Path2D);
+  const art = { ...R.people, classic: R.classic, jarvis: R.jarvis };
+  for (const size of [88, 44, 26]) {
+    const portraits = new Set();
+    for (const id of [...looks.map((m) => m[1]), 'ken']) {
+      const calls = [];
+      function gradient(...args) {
+        assert.ok(args.every(Number.isFinite), `${id} ${size} gradient bounds`);
+        return { addColorStop(offset, color) { assert.ok(offset >= 0 && offset <= 1 && typeof color === 'string'); } };
+      }
+      let depth = 0;
+      const ctx = { save() { depth++; }, restore() { assert.ok(--depth >= 0); }, createLinearGradient: gradient, createRadialGradient: gradient };
+      for (const op of ['arc', 'beginPath', 'clip', 'ellipse', 'fill', 'fillRect', 'lineTo', 'moveTo', 'quadraticCurveTo', 'rotate', 'scale', 'stroke', 'transform', 'translate']) {
+        ctx[op] = (...args) => {
+          assert.ok(args.every((v) => typeof v !== 'number' || Number.isFinite(v)), `${id} ${size} ${op}`);
+          calls.push([op, ...args]);
+        };
+      }
+      for (const state of [{}, { mode: 'talk', voice: 0.9 }, { mode: 'listen', heard: 0.7 }, { mode: 'think', reduced: true }, { act: 'wave', actA: 0.4 }, { open: 0 }, { dizzy: 1 }, { sleepy: 1 }, { mouth: 'frown', brow: 'angry' }]) {
+        const st = { t: 1, spin: 0, dt: 1 / 60, look: [0.2, -0.3], open: 1, happy: 0, wide: 0, dizzy: 0, sleepy: 0, speed: 0, vx: 0, sq: 0, ...state };
+        calls.length = 0;
+        if (size === 26) art[id].cursor({ ctx }, 50, 50, 38, 38, st);
+        else art[id].body({ ctx }, 50, 50, size / 2, st);
+        assert.equal(depth, 0, `${id} restores the canvas`);
+        assert.ok(calls.some(([op]) => op === 'fill' || op === 'stroke'), `${id} ${size} draws`);
+        if (Object.keys(state).length === 0 && id !== 'ken') portraits.add(JSON.stringify(calls));
+      }
+    }
+    assert.equal(portraits.size, looks.length, `distinct art for all looks at ${size}px`);
+  }
+}

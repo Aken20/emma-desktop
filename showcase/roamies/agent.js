@@ -397,9 +397,8 @@
     // Bubble text: Martian Mono (0.7 em per letter), sized to the bubble's line grid.
     const fontPx = (t) => Math.round(CH * t * 0.64 * 2) / 2;
     const colW = (t) => fontPx(t) * 0.7 + 0.35;
-    const TEXT_INK = '#dcfff6', TEXT_ACCENT = '#78ffe2';
     const T = () => clamp(k.P * 0.42, 1.4, 2.4);
-    const G = R.glass;
+    const G = R.glass, { TEXT: TEXT_INK, ACC: TEXT_ACCENT } = G;
     // Padding inside a bubble. The thinking tag is slim, one line, with its three dots before the words.
     const DOTS_W = 24;
     const padX = (bb) => (bb.kind === 'thought' ? 13 : k.P * 3), padY = (bb) => (bb.kind === 'thought' ? 5 : k.P * 3);
@@ -612,7 +611,7 @@
       }
     };
 
-    // ---- bubbles: the card look, with a stepped tail to the body (or, thinking, two little steps up from it) ----
+    // ---- bubbles: the card look, with a curved tail to the body (or, thinking, two little steps up from it) ----
     // The frame as drawn this instant: it pops in and out around the point its tail comes from.
     const bubbleBox = (bb) => {
       const pop = clamp(bb.pop.x, 0, 1.08), beside = bb.side === 'left' || bb.side === 'right';
@@ -636,7 +635,7 @@
         [[0.32, 8], [0.7, 5]].forEach(([u, sz], i) => {
           if (bb.trail < i * 0.3) return;
           const s = sz * bb.cloud.x, cx = base[0] + (tip[0] - base[0]) * u, cy = base[1] + (tip[1] - base[1]) * u;
-          G.chrome(ctx, cx - s / 2, cy - s / 2, s, s, { corner: i ? 1 : 2, glint: false });
+          G.chrome(ctx, cx - s / 2, cy - s / 2, s, s, { corner: s / 2 });
         });
       }
       const tail = speechTail > 0.05 ? { side, at: across ? tip[0] : tip[1], to: tip, w: 14 * speechTail } : null;
@@ -648,14 +647,14 @@
         ctx.save(); ctx.shadowColor = G.rgba(G.ACC, 0.8); ctx.shadowBlur = 6; ctx.fillStyle = G.HOT;
         ctx.fillRect(f.x + 8 + run * u, f.y - 0.25, 16, 1.5); ctx.restore();
       }
-      // Thinking: three small squares, one lit at a time; before the words when there are any.
+      // Thinking: three small dots, one lit at a time; before the words when there are any.
       if (bb.kind === 'thought' && bb.cloud.x > 0.3) {
-        const dx = bb.text ? f.x + padX(bb) : f.x + (f.w - DOTS_W) / 2, cy = f.y + f.h / 2, lit = Math.floor(now * 5) % 3;
+        const dx = bb.text ? f.x + padX(bb) : f.x + (f.w - DOTS_W) / 2, cy = f.y + f.h / 2, lit = pen.reduced ? 1 : Math.floor(now * 5) % 3;
         for (let i = 0; i < 3; i++) {
           const on = i === lit;
           ctx.save();
           if (on) { ctx.shadowColor = G.rgba(G.ACC, 0.8); ctx.shadowBlur = 6; } else ctx.globalAlpha *= 0.55;
-          ctx.fillStyle = on ? G.ACC : G.MID; ctx.fillRect(Math.round(dx + i * 10), Math.round(cy - 2 - (on ? 1.5 : 0)), 4, 4);
+          ctx.fillStyle = on ? G.ACC : G.MID; ctx.beginPath(); ctx.arc(dx + 2 + i * 10, cy - (on ? 1.5 : 0), 2.3, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
       }
@@ -668,9 +667,9 @@
         ctx.save(); ctx.shadowColor = G.rgba(G.ACC, 0.6); ctx.shadowBlur = 4; ctx.fillStyle = G.ACC;
         for (let i = 0; i < n; i++) {
           let v = inp.levels[i];
-          if (inp.processing) v = 0.15 + 0.7 * Math.max(0, Math.sin(now * 9 - i * 0.55)) ** 3;
+          if (inp.processing) v = pen.reduced ? .5 : 0.15 + 0.7 * Math.max(0, Math.sin(now * 9 - i * 0.55)) ** 3;
           const bh = Math.max(2, v * mh);
-          ctx.fillRect(x0 + i * 5, bot - bh, 2, bh);
+          ctx.fill(G.surface(x0 + i * 5, bot - bh, 2.5, bh));
         }
         ctx.restore();
       }
@@ -738,13 +737,13 @@
         let f = fonts.get(st);
         if (!f) {
           const w = st & (md?.BOLD ?? 0) ? 700 : base, it = st & (md?.ITAL ?? 0) ? 'italic ' : '';
-          f = `${it}${w} ${fpx}px "Martian Mono", "Roamies Arabic", Menlo, ui-monospace, monospace`; fonts.set(st, f);
+          f = `${it}${w} ${fpx}px ${G.MONO}`; fonts.set(st, f);
         }
         return f;
       };
       let curFont = '';
       tctx.textBaseline = 'middle'; tctx.textAlign = 'left';
-      const ink = dim ? css(PAL[L - 2], 0.9) : TEXT_INK, accent = dim ? ink : TEXT_ACCENT;
+      const ink = dim ? G.DIM : TEXT_INK, accent = dim ? ink : TEXT_ACCENT;
       for (let li = first; li <= last; li++) {
         const line = lines[li], cy = (li - s0 + 0.5) * lh;
         // Lines scrolling past the top or bottom fade out instead of being cut in half.
@@ -831,17 +830,11 @@
       if (alpha <= 0) return;
       ctx.save();
       ctx.globalAlpha *= alpha;
-      // It lands in three small steps.
-      ctx.translate(0, pen.reduced ? 0 : -Math.round((1 - u) * 3) * 3);
-      G.chrome(ctx, g.x, g.y, g.w, g.h, { edge: fail ? G.CORAL : G.ACC });
+      ctx.translate(0, pen.reduced ? 0 : -6 * (1 - u) ** 2);
+      G.chrome(ctx, g.x, g.y, g.w, g.h, { edge: fail ? G.CORAL : G.BORDER });
       const sx = g.x + 20, sy = g.y + g.h / 2;
       if (!st.status) {
-        const head = Math.floor(now * 14) % 8;
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2 - Math.PI / 2, d = (head - i + 8) % 8;
-          ctx.fillStyle = d === 0 ? G.HOT : d < 3 ? G.ACC : G.DEEP;
-          ctx.fillRect(Math.round(sx + Math.cos(a) * 5) - 1, Math.round(sy + Math.sin(a) * 5) - 1, 2, 2);
-        }
+        R.toolSymbol(ctx, st.name, sx, sy);
         // Its progress along the bottom edge when known, else a light running along it.
         const run = g.w - 32;
         ctx.save(); ctx.shadowColor = G.rgba(G.ACC, 0.8); ctx.shadowBlur = 6; ctx.fillStyle = G.ACC;
@@ -849,11 +842,9 @@
         else ctx.fillRect(g.x + 16 + (run - 14) * (pen.reduced ? 0.3 : (now * 0.9) % 1), g.y + g.h - 1.5, 14, 1.5);
         ctx.restore();
       } else if (!fail) {
-        ctx.fillStyle = G.ACC;
-        for (const [dx, dy] of [[-4, 0], [-3, 1], [-2, 2], [-1, 3], [0, 4], [1, 3], [2, 2], [3, 1], [4, 0], [5, -1], [6, -2]]) ctx.fillRect(sx + dx - 1, sy + dy - 1, 2, 2);
+        G.pen(ctx, [[sx - 5, sy], [sx - 2, sy + 3], [sx + 6, sy - 5]], G.ACC, 2);
       } else {
-        ctx.fillStyle = G.CORAL;
-        for (let q = -4; q <= 4; q += 2) { ctx.fillRect(sx + q - 1, sy + q - 1, 2, 2); ctx.fillRect(sx + q - 1, sy - q - 1, 2, 2); }
+        for (const d of [-4, 4]) G.pen(ctx, [[sx - 4, sy - d], [sx + 4, sy + d]], G.CORAL, 2);
       }
       let tx = g.x + 36;
       if (verb) tx += G.typed(ctx, verb, tx, sy + 0.5, TAG_VERB, G.DIM, (st.age - 0.08) / 0.25) + 7;

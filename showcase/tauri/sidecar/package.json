@@ -10,7 +10,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "build": "./bundle.sh",
@@ -18,19 +18,19 @@
     "test:live": "node bench/memory.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.321",
-    "@kenkaiiii/gg-agent": "5.109.0",
-    "@kenkaiiii/gg-ai": "5.109.0",
-    "@kenkaiiii/gg-core": "5.109.0",
-    "@kenkaiiii/ggcoder": "5.109.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.337",
+    "@kenkaiiii/gg-agent": "7.13.3",
+    "@kenkaiiii/gg-ai": "7.13.3",
+    "@kenkaiiii/gg-core": "7.13.3",
+    "@kenkaiiii/gg-engine": "7.13.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.15",
+    "unpdf": "2.2.3"
   },
   "overrides": {
-    "undici": "7.30.1",
-    "@huggingface/transformers": "4.3.2",
     "@anthropic-ai/sandbox-runtime": { "zod": "$zod" }
   }
 }

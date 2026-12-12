@@ -23,6 +23,12 @@
       // Beside the body, its bottom kept above the task tag that can open under it.
       let tx = side === 'right' ? m.x + gap : m.x - gap - w, ty = Math.min(m.y - h / 2 + slot, m.y + k.R * 1.2 - h);
       if (tx < l + 8 || tx + w > r - 8) { tx = m.x - w / 2; ty = m.y - k.R * 1.4 - h - P * 4 - Math.abs(slot); if (ty < t + 8) ty = m.y + k.R * 1.4 + P * 4 + Math.abs(slot); }
+      const frame = this.bubble?.frame;
+      if (frame && tx < frame.x + frame.w + 8 && tx + w + 8 > frame.x) {
+        const below = frame.y + frame.h + 10, above = frame.y - h - 10;
+        if (frame.y < m.y && below + h <= b - 8) ty = Math.max(ty, below);
+        if (frame.y >= m.y && above >= t + 8) ty = Math.min(ty, above);
+      }
       tx = clamp(tx, l + 8, Math.max(l + 8, r - w - 8)); ty = clamp(ty, t + 8, Math.max(t + 8, b - h - 8));
       const spring = (s, target) => { s.v += ((target - s.x) * 70 - s.v * 11) * dt; s.x += s.v * dt; };
       if (!this.placed) { this.x.x = tx; this.y.x = ty; this.placed = true; }
@@ -63,15 +69,14 @@
       if (!this.open || !this.geo) return;
       const { x, y } = this.geo, L = this.layout(), w = L.w, t = now(), fade = this.fade();
       // Opens from its corner, like the reminders card.
-      const e = 1 - (1 - clamp(this.age / 0.3, 0, 1)) ** 3, a = this.age - 0.3;
+      const reduced = !G.motion(1), e = reduced ? 1 : 1 - (1 - clamp(this.age / 0.3, 0, 1)) ** 3, a = reduced ? Infinity : this.age - 0.3;
       ctx.save();
       ctx.globalAlpha *= fade;
       G.chrome(ctx, x, y, Math.max(16, w * e), Math.max(16, L.h * e));
       if (a > 0) {
-        ctx.fillStyle = 'rgba(120,255,226,0.06)'; ctx.fillRect(x + 2, y + 2, w - 4, 24);
-        ctx.fillStyle = G.DEEP; ctx.fillRect(x + 2, y + 26, w - 4, 1);
-        [0, 1].forEach((k) => { ctx.fillStyle = k ? G.DEEP : G.ACC; ctx.fillRect(x + 12 + k * 12, y + 11, 5, 5); });
-        G.typed(ctx, this.head, x + w / 2, y + 14, HEAD, G.DIM, a / 0.4, { anchor: 'middle' });
+        ctx.fillStyle = G.DEEP; ctx.fillRect(x + 14, y + 26, w - 28, 1);
+        const title = G.wrapRows(this.head, w - 108, HEAD, 1)[0];
+        G.typed(ctx, title, x + 16, y + 14, HEAD, G.ACC, a / 0.4);
         const steps = this.steps ?? [], done = steps.filter((s) => s.state === 'ok' || s.state === 'bad').length;
         G.typed(ctx, `${done} of ${steps.length}`, x + w - 14, y + 14, HEAD, G.DIM, 1, { anchor: 'end' });
         ctx.save(); ctx.beginPath(); ctx.rect(x + 2, y + 27, w - 4, L.h - 29); ctx.clip();
@@ -80,9 +85,9 @@
           if (!s || ra <= 0) return;
           const ry = y + r.y;
           if (r.why) { r.why.forEach((ln, j) => G.typed(ctx, ln, x + 40, ry + 8 + j * 16, SMALL, G.NOTE, (ra - 0.1) / 0.4)); return; }
-          const since = t - s.at, ink = s.state === 'ok' ? G.MID : s.state === 'bad' ? G.CORAL : s.state === 'now' ? G.ACC : '#3f8f88';
-          if (s.state === 'now') { ctx.fillStyle = 'rgba(120,255,226,0.07)'; ctx.fillRect(x + 4, ry, w - 8, r.h); }
-          G.pen(ctx, G.ringPts(x + 24, ry + 12, 7, r.i * 2.3), ink, 2.2, ra / 0.3);
+          const since = reduced ? Infinity : t - s.at, ink = s.state === 'ok' ? G.MID : s.state === 'bad' ? G.CORAL : s.state === 'now' ? G.ACC : G.BORDER;
+          if (s.state === 'now') { ctx.fillStyle = G.rgba(G.ACC, .09); ctx.fill(G.surface(x + 6, ry, w - 12, r.h)); }
+          ctx.beginPath(); ctx.arc(x + 24, ry + 12, 7, 0, Math.PI * 2); ctx.strokeStyle = ink; ctx.lineWidth = 1.4; ctx.stroke();
           const font = s.state === 'now' ? NOW : BODY;
           r.lines.forEach((ln, j) => G.typed(ctx, ln, x + 40, ry + 13 + j * 19, font, s.state === 'ok' || !s.state ? G.DIM : G.TEXT, (ra - 0.1) / 0.4));
           // Done: a tick in the ring, then the words struck through.
@@ -97,7 +102,7 @@
             G.pen(ctx, [[x + 27.5, ry + 8], [x + 20.5, ry + 16]], G.CORAL, 2, (u - 0.1) / 0.15);
           }
           // The step being done: its ring pulses outward.
-          if (s.state === 'now' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          if (s.state === 'now' && !reduced) {
             const p = (t % 1.4) / 1.4;
             ctx.save(); ctx.globalAlpha *= 1 - p; ctx.strokeStyle = G.ACC; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x + 24, ry + 12, 8 + p * 9, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
           }
@@ -121,7 +126,7 @@
       if (!t) return e ?? null;
       return e ? [Math.min(e[0], t[0]), Math.min(e[1], t[1]), Math.max(e[2], t[2]), Math.max(e[3], t[3])] : t;
     };
-    p.over = (ctx, env) => { over(ctx, env); if (shown()) trail.draw(ctx); };
+    p.over = (ctx, env) => { if (shown()) trail.draw(ctx); over(ctx, env); };
     p.update = (dt, env) => {
       update(dt, env);
       // The trail on the roomier side, away from a speech bubble beside it.
@@ -129,6 +134,7 @@
       let side = k.m.x < mid ? 'right' : 'left';
       const bs = p.api?.bubble && !p.api.bubble.closing ? p.api.bubble.side : null;
       if (bs === side) side = side === 'right' ? 'left' : 'right';
+      trail.bubble = bs ? p.api.bubble : null;
       trail.update(dt, k, side, 0);
     };
     if (p.api) {

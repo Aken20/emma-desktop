@@ -454,3 +454,58 @@ console.log('shape radius tests: passed');
   const b = DrawArgs.parse({ say: 'WWII timeline', beats: [{ marks: [{ kind: 'point', at: { text: 'Start' } }] }, { say: 'The end.', marks: [] }] });
   assert.deepEqual(b.beats.map((x) => x.say), ['WWII timeline', 'The end.'], "the call's line goes on its first beat");
 }
+
+// Run the overlay's layout with fixed text metrics, without mounting any DOM or starting the animation loop.
+{
+  const { readFileSync } = await import('node:fs');
+  const { flowLayers } = await import('../draw.mjs');
+  const src = (name) => readFileSync(new URL(`../../../roamies/${name}.js`, import.meta.url), 'utf8');
+  const doc = { documentElement: { style: { setProperty() {} } }, addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, getContext: () => ({ measureText: (s) => ({ width: s.length * 7 }) }) }) };
+  const ink = src('ink').replace('R.ink = {', 'R.layout = { layoutFlow, xf, shapeRadius, openingScale, fitFlow, modelLabel, labelBox, graphDots }; R.ink = {');
+  const load = new Function('window', 'document', 'matchMedia', 'addEventListener', 'innerWidth', 'innerHeight', `${src('glass')}\n${ink}`);
+  function viewport(width, height) {
+    const win = { Roamie: {} };
+    load(win, doc, () => ({ matches: true }), () => {}, width, height);
+    return win.Roamie.layout;
+  }
+  const { layoutFlow, xf, shapeRadius: radius, openingScale, modelLabel, labelBox } = viewport(390, 900);
+  assert.equal(openingScale({ card_size: 'small' }, 280, 180), 0.8);
+  assert.equal(openingScale({}, 280, 180), 1);
+  assert.equal(openingScale({ card_size: 'large' }, 280, 180), 1.1);
+  assert.ok(openingScale({ card_size: 'large' }, 560, 180) * 560 <= 340, 'large cards stay in the narrow viewport');
+  const label = modelLabel('Event horizon and singularity');
+  assert.ok(label.rows.length > 1);
+  for (const [x, y] of [[12, 6], [160, 110], [308, 216]]) {
+    const [left, top, w, h] = labelBox(x, y, label, 320, 236, []);
+    assert.ok(left >= 8 && left + w <= 312 && top >= 4 && top + h <= 228, 'moving labels stay within the model');
+  }
+  const desktop = viewport(1194, 778);
+  const dots = [{ x: -1, y: 3 }, { x: 0, y: 4 }, { x: 2, y: 2 }, { x: 2, y: 5 }];
+  assert.deepEqual(desktop.graphDots({ dots, x_range: [0, 2], y_range: [4, 2] }), dots.slice(1, 3), 'only visible dots get callouts, including axis endpoints');
+  assert.deepEqual(desktop.graphDots({ dots }), dots);
+  const chain = ['Massive star burns fuel', 'Fuel runs out', 'Core collapses inward', 'Supernova blows off outer layers', 'Black hole remains'].map((text, i) => ({ id: String(i), text }));
+  const edges = chain.slice(1).map(({ id }, i) => ({ from: String(i), to: id }));
+  const compact = desktop.fitFlow({ dir: 'right', nodes: chain, links: edges, lay: flowLayers(chain, edges) });
+  assert.ok(compact.W < 320 && compact.H < 400 && compact.nodes.length === 5, 'five steps stack instead of spanning the desktop');
+  assert.ok(desktop.openingScale({ card_size: 'large' }, 847, 114) * 847 <= 1194 * 0.35);
+  assert.equal(radius(300, 28, 4), 4, 'screen marks keep the actual field radius');
+  assert.equal(radius(90, 28), 14, 'a thin button stays a pill');
+  assert.deepEqual(xf({ ox: 20, oy: 40, dx: 7, dy: -3, k: 0.5 }, [40, 90, 200, 48]), [37, 62, 100, 24], 'card controls follow both zoom and drag');
+  const nodes = ['Start', 'Review the changes before sharing', 'تعديل', 'Finish'].map((text, i) => ({ id: String(i), text }));
+  const links = [['0', '1'], ['1', '2'], ['1', '3'], ['2', '1']].map(([from, to], i) => ({ from, to, label: ['Next', 'Revise', 'Send', 'Retry'][i] }));
+  const lay = flowLayers(nodes, links);
+  for (const right of [true, false]) {
+    const flow = layoutFlow({ nodes, links, lay }, right, 92);
+    assert.equal(flow.nodes.length, nodes.length);
+    assert.equal(flow.links.length, links.length);
+    const inside = (x, y) => x >= 0 && y >= 0 && x <= flow.W && y <= flow.H;
+    for (const a of flow.nodes) {
+      assert.ok(inside(a.x, a.y) && inside(a.x + a.w, a.y + a.h));
+      for (const b of flow.nodes) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, 'nodes do not overlap');
+    }
+    for (const { pts, label, len } of flow.links) {
+      assert.ok(len > 0 && pts.every(([x, y]) => inside(x, y)), 'routed paths stay on the card');
+      assert.ok(inside(label.x, label.y) && inside(label.x + label.rows[0].length * 7, label.y), 'link labels stay on the card');
+    }
+  }
+}

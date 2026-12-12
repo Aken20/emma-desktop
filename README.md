@@ -136,7 +136,7 @@ Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvid
    the AppImage updates itself). Needs glibc 2.38 or later: Ubuntu 24.04, Fedora 39, Debian 13 or newer. See
    [Linux (beta)](#linux-beta) for what works and how to set up shortcuts.
 
-   **Development:** With Rust, Node.js 22+, the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) and, on macOS, the Xcode Command Line Tools installed:
+   **Development:** With Rust, Node.js 24+, the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) and, on macOS, the Xcode Command Line Tools installed:
 
    ```bash
    git clone https://github.com/KenKaiii/Roamies.git
@@ -289,6 +289,7 @@ sidecar. Want to build your own? Install just what you need.
 - [**@kenkaiiii/gg-ai**](https://github.com/KenKaiii/gg-framework/blob/main/packages/gg-ai/README.md): Connect to AI providers and stream responses.
 - [**@kenkaiiii/gg-agent**](https://github.com/KenKaiii/gg-framework/blob/main/packages/gg-agent/README.md): Build agents that use your tools and work through tasks.
 - [**@kenkaiiii/gg-core**](https://github.com/KenKaiii/gg-framework/blob/main/packages/gg-core/README.md): Model selection, authentication, and local model discovery.
+- [**@kenkaiiii/gg-engine**](https://github.com/KenKaiii/gg-framework/tree/main/packages/gg-engine): Web search, page reading and MCP connections.
 
 For your own agent, start here:
 

@@ -23,9 +23,22 @@ assert.match(read('onboarding/onboarding.css'), /--mono:\s*"Martian Mono",\s*"Ro
 
 // Where the overlay draws or lays out text, Arabic gets the font: canvas stacks and the card / capsule / ask bar rules.
 const js = (f) => read(`roamies/${f}`);
-for (const f of ['glass.js', 'ink.js', 'agent.js', 'agent-panel.js', 'agent-home.js', 'ask-bar.js', 'notch.js']) {
-  assert.match(js(f), /"Martian Mono", "Roamies Arabic"/, `${f}: Arabic letters after Martian Mono`);
+// The shared stack reaches both canvas callers and the CSS custom property.
+const tokens = {}, win = { Roamie: {} };
+new Function('window', 'document', js('glass.js'))(win, {
+  documentElement: { style: { setProperty(name, value) { tokens[name] = value; } } },
+  createElement: () => ({ getContext: () => ({}) }),
+});
+assert.match(win.Roamie.glass.MONO, /^"Martian Mono", "Roamies Arabic"/);
+assert.equal(tokens['--roam-mono'], win.Roamie.glass.MONO);
+assert.match(js('ink.js'), /const \{[^}]*\bMONO\b[^}]*\} = R\.glass;/);
+assert.match(js('ink.js'), /BODY = `[^`]*\$\{MONO\}/);
+assert.match(js('agent.js'), /const G = R\.glass/);
+assert.match(js('agent.js'), /f = `[^`]*\$\{G\.MONO\}/);
+for (const f of ['agent-panel.js', 'agent-home.js', 'ask-bar.js']) {
+  assert.match(js(f), /font: [^;]*var\(--roam-mono\)/, `${f}: uses the shared Arabic stack`);
 }
+assert.match(js('notch.js'), /"Martian Mono", "Roamies Arabic"/);
 assert.match(js('core.js'), /R\.rtlFont = \(s, font\) => \(R\.rtl\(s\) \? String\(font\)\.replace\('"Martian Mono"', '"Roamies Arabic RTL", "Martian Mono"'\)/, 'right-to-left canvas text puts the Arabic face first');
 assert.match(js('agent.js'), /const rf = R\.rtlFont\(line\.s, fontFor\(0\)\)/, 'the bubble draws Arabic lines with it');
 assert.match(js('agent-panel.js'), /\.rp-body :dir\(rtl\) \{ font-family: "Roamies Arabic RTL"/, 'the card too, per paragraph');

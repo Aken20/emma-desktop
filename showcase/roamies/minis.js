@@ -73,7 +73,6 @@
 
   // ---------- the mini agent ----------
   const PAL = [[4, 16, 18], [14, 92, 96], [40, 196, 184], [120, 255, 226], [230, 255, 250]].map((c) => `rgb(${c.join(',')})`);
-  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ease = (u) => 1 - Math.pow(1 - clamp(u, 0, 1), 3);
   // Small glyphs (6x6, '#' lit) for what it's doing: writing, the web, a command, reading.
@@ -92,30 +91,16 @@
   // The dithered blob: an ellipse lit from the top left, pushed through bayer4 into the palette, dot by dot.
   // Coordinates in device pixels; rot turns the ellipse (flying along its path).
   function blob(ctx, cx, cy, r, sx, sy, rot, cell, alpha = 1) {
-    const dot = cell - 1, cs = Math.cos(-rot), sn = Math.sin(-rot), reach = r * Math.max(sx, sy) + cell;
-    ctx.globalAlpha = alpha;
-    for (let gy = Math.floor((cy - reach) / cell); gy <= Math.ceil((cy + reach) / cell); gy++) {
-      for (let gx = Math.floor((cx - reach) / cell); gx <= Math.ceil((cx + reach) / cell); gx++) {
-        const px = gx * cell + cell / 2 - cx, py = gy * cell + cell / 2 - cy;
-        const ux = (px * cs - py * sn) / (r * sx), uy = (px * sn + py * cs) / (r * sy), d = ux * ux + uy * uy;
-        if (d > 1) continue;
-        const lit = clamp(0.1 + 0.48 * Math.sqrt(1 - d) - 0.22 * ux - 0.3 * uy + (d > 0.78 ? -0.22 : 0), 0, 1);
-        const level = clamp(Math.floor(lit * 3.999 + BAYER[(gy & 3) * 4 + (gx & 3)] - 0.5), 0, 3) + 1;
-        ctx.fillStyle = PAL[level];
-        ctx.fillRect(gx * cell, gy * cell, dot, dot);
-      }
-    }
-    ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(r*sx, r*sy); ctx.globalAlpha = alpha;
+    const gel = ctx.createRadialGradient(-.34,-.5,.08,0,0,1);
+    gel.addColorStop(0, PAL[4]); gel.addColorStop(.6, PAL[3]); gel.addColorStop(1, PAL[2]);
+    ctx.beginPath(); ctx.ellipse(0,0,1,.92,0,0,Math.PI*2); ctx.fillStyle = gel; ctx.fill();
+    ctx.strokeStyle = PAL[0]; ctx.lineWidth = .09; ctx.stroke(); ctx.restore();
   }
   function eyes(ctx, cx, cy, r, sx, sy, cell, open = 1, look = [0, 0]) {
-    const h = open >= 1 ? 2 : 1;
-    for (const s of [-1, 1]) {
-      const ex = Math.round((cx + s * r * 0.34 * sx + look[0] * cell) / cell) * cell, ey = Math.round((cy - r * 0.12 * sy + look[1] * cell) / cell) * cell;
-      // A lit patch round each eye, so it reads through the dither.
-      ctx.fillStyle = PAL[3];
-      for (let j = -1; j <= 2; j++) for (let i = -1; i <= 1; i++) ctx.fillRect(ex + i * cell, ey + j * cell, cell - 1, cell - 1);
-      ctx.fillStyle = PAL[0];
-      if (open > 0) ctx.fillRect(ex, ey + (h === 1 ? cell : 0), cell - 1, h * cell - 1);
+    ctx.fillStyle = PAL[0];
+    for (const s of [-1,1]) {
+      ctx.beginPath(); ctx.ellipse(cx+(s*.34+look[0]*.1)*r*sx, cy+look[1]*r*.1, r*.115, Math.max(.55,r*.22*open), 0, 0, Math.PI*2); ctx.fill();
     }
   }
   const blinkAt = (T, seed) => ((T + seed * 1.7) % 3.4) < 0.12;

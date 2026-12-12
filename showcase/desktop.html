@@ -31,6 +31,9 @@
   canvas { position: fixed; left: 0; top: 0; display: block; cursor: grab; touch-action: none; transform-origin: 0 0; will-change: transform;
     /* Never selectable: a stray triple-click or Select All tints a selected canvas solid grey over its whole box. */
     -webkit-user-select: none; user-select: none; }
+  :focus-visible { outline: 2px solid var(--roam-mint); outline-offset: 3px; }
+  .roam-surface { background: var(--roam-panel); color: var(--roam-ink); border: 1px solid var(--roam-edge); border-radius: var(--roam-radius); font-family: var(--roam-mono); }
+  @media (prefers-reduced-motion: reduce) { .roam-surface { transition: none !important; } }
   canvas:active { cursor: grabbing; }
 </style>
 </head>

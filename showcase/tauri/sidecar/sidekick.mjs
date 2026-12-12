@@ -6,6 +6,7 @@
 // out: {type:'menu', items} {type:'ui', msg} {type:'overlays', ids}
 import { CONFIG_PATH, DATA_DIR, ROAMIES_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
+import { updateModelPicks } from './models.mjs';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, redactArgs } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, wantsAgent } from './agents.mjs';
@@ -408,6 +409,7 @@ function refreshCatalogs(only) {
   read.then((changed) => {
     if (!changed) return;
     const before = config.model;
+    updateModelPicks(config);
     ensureModel();
     if (config.model !== before) agent = null;
     menu();
@@ -510,7 +512,7 @@ async function removeServer(id) {
   agent = null; menu();
   panelNote(`${s.label} is ${s.custom ? 'removed' : 'disconnected'}.`);
 }
-// Some models run on only one kind of key (Kimi K2.8 Preview on a Kimi Code plan key, MiMo UltraSpeed on API Credits).
+// Some models run on only one kind of key (Kimi K2.8 Preview on a Kimi Code plan key, GLM 5.4 on a GLM Coding Plan key).
 const canRun = (p, id) => !!signedIn.get(p) && seesImages(p, id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
 const runnable = (p) => getModelsForProvider(p).filter((m) => canRun(p, m.id));
 // Subagents may run on a model that can't see images: they work from a written brief, and pictures are left out.
@@ -2544,6 +2546,16 @@ function shellAnswer(m) {
 // roamies --ask, or a tap of the typing shortcut. That tap opens it, or closes it when it's open, and what's sent
 // from it interrupts a reply that's still running, as talking over it does.
 let barAsk = null;
+function panelAsk({ id, text }) {
+  if (!Number.isSafeInteger(id)) return;
+  const reply = (error) => send({ type: 'panel', msg: { kind: 'asked', id, error } });
+  if (typeof text !== 'string' || !text.trim() || text.length > 2000) return reply('Enter a question of up to 2,000 characters.');
+  if (busy || queued || loggingIn || onboarding || barAsk) return reply('Still busy. Try again in a moment.');
+  if (!ensureModel()) { openPanel('model'); return reply('Sign in to an AI provider, then try again.'); }
+  frontSoon = { at: Date.now(), p: whereNow() };
+  enqueue(text.trim());
+  reply(null);
+}
 async function typeToAsk({ interrupt = false, value = '' } = {}) {
   warmUp();
   if (VOICE_ON()) speech.prewarm(); // the reply may be spoken: its socket opens while they type
@@ -3014,6 +3026,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
+  else if (m.type === 'panel_ask') panelAsk(m);
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
@@ -3115,6 +3128,7 @@ if (oauthOn.get('anthropic')) claudeCode.start();
 // Before ensureModel, so a local model that's picked is still there (and an OpenRouter or OpenCode one).
 if (signedIn.get('local')) await syncLocal();
 await catalogs.load();
+updateModelPicks(config);
 ensureModel();
 refreshCatalogs();
 // The first request after launch gets a warm Claude Code too.

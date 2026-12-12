@@ -1,6 +1,19 @@
 {
   "updates": [
     {
+      "version": "0.1.61",
+      "date": "2026-12-13",
+      "items": [
+        { "kind": "new", "title": "Ask from Home", "text": "You can type a question right in my panel. I keep your draft if you switch pages." },
+        { "kind": "improved", "title": "More room in my panel", "text": "I made the panel bigger. Click the model name at the top to switch models." },
+        { "kind": "improved", "title": "Sharper faces", "text": "I redrew my faces so they stay sharp even when you make me bigger." },
+        { "kind": "improved", "title": "Cards leave more room", "text": "I fit cards beside your work and save full screen for when you ask for it." },
+        { "kind": "improved", "title": "Less motion", "text": "I keep more of my drawings still when you turn on reduced motion." },
+        { "kind": "improved", "title": "Newer models", "text": "I switch retired Astra, Gemini and Qwen picks to their replacements when available." },
+        { "kind": "fixed", "title": "Asking for Fast", "text": "When you ask for Astra Fast by name, I no longer pick regular Astra instead." }
+      ]
+    },
+    {
       "version": "0.1.60",
       "date": "2026-12-11",
       "items": [
@@ -497,13 +510,6 @@
       "items": [
         { "kind": "improved", "title": "Replies start sooner", "text": "I cut the wait before Roamies starts talking, and gave each voice more variety." },
         { "kind": "improved", "title": "Photo cards fit", "text": "Photo cards now size themselves to the picture." }
-      ]
-    },
-    {
-      "version": "0.1.22",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "Stop really stops", "text": "After you hit Stop, leftover tool labels no longer hang around." }
       ]
     }
   ]

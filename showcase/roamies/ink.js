@@ -8,12 +8,8 @@
   if (!R || typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- look
-  const P = 4, MONO = '"Martian Mono", "Roamies Arabic", ui-monospace, monospace', DOTO = '"Doto", "Martian Mono", "Roamies Arabic", ui-monospace, monospace';
-  const ACC = '#78ffe2', HOT = '#e6fffa', MID = '#28c4b8', DEEP = '#0e5c60', EDGE = 'rgba(3,39,34,0.6)';
-  const GLASS = 'rgba(6,22,24,0.94)', TEXT = '#dcfff6', DIM = '#8ab8b0', INKDARK = '#032722';
-  const TONES = { accent: ACC, teal: '#78ffe2', amber: '#ffcf5c', coral: '#ff8a7a', lilac: '#b9a4ff', sky: '#7cc8ff', lime: '#b6f36b', red: '#ff6b6b', white: '#e8fffa' };
-  const LED = ['#051214', '#0e5c60', '#28c4b8', '#78ffe2', '#e6fffa'];
-  const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const { ACC, HOT, MID, DEEP, EDGE, GLASS, TEXT, DIM, INKDARK, MONO, CORAL, DATA, BORDER, PANEL, rgba, surface, chrome, chipFace, motion } = R.glass;
+  const TONES = { accent: ACC, teal: ACC, amber: DATA[2], coral: CORAL, lilac: DATA[3], sky: DATA[1], lime: DATA[5], red: '#ff6b6b', white: HOT };
   const tone = (t) => TONES[t] || ACC;
   const now = () => performance.now() / 1000;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -23,7 +19,9 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
   const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const mixHex = (a, b, k) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * k).toString(16).padStart(2, '0')).join('');
-  const rgba = (h, a) => `rgba(${hex(h).join(',')},${a})`;
+  function dot(c, x, y, radius, color) {
+    c.beginPath(); c.arc(x, y, radius, 0, 2 * Math.PI); c.fillStyle = color; c.fill();
+  }
   const sfx = (n) => R.sfx?.play(n);
   const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
   const reduced = () => reducedMQ.matches;
@@ -49,12 +47,6 @@
     r = clamp(r, 0, Math.min(w, h) / 2);
     return [...arc(x + w - r, y + r, r, r, -Math.PI / 2, 0, 10), ...arc(x + w - r, y + h - r, r, r, 0, Math.PI / 2, 10), ...arc(x + r, y + h - r, r, r, Math.PI / 2, Math.PI, 10), ...arc(x + r, y + r, r, r, Math.PI, Math.PI * 1.5, 10)];
   }
-  function stepped(x, y, w, h, c = 2 * P) {
-    const s = c / 2;
-    return [[x + c, y], [x + w - c, y], [x + w - c, y + s], [x + w - s, y + s], [x + w - s, y + c], [x + w, y + c], [x + w, y + h - c], [x + w - s, y + h - c], [x + w - s, y + h - s], [x + w - c, y + h - s], [x + w - c, y + h],
-      [x + c, y + h], [x + c, y + h - s], [x + s, y + h - s], [x + s, y + h - c], [x, y + h - c], [x, y + c], [x + s, y + c], [x + s, y + s], [x + c, y + s], [x + c, y]];
-  }
-  const steppedPath = (x, y, w, h, c) => { const p = new Path2D(); stepped(x, y, w, h, c).forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); return p; };
   function catmull(pts, closed) {
     const Q = closed ? [pts[pts.length - 1], ...pts, pts[0], pts[1]] : [pts[0], ...pts, pts[pts.length - 1]], out = [];
     for (let i = 1; i < Q.length - 2; i++) for (let k = 0; k < 10; k++) {
@@ -175,8 +167,8 @@
       for (const c of [V, Lc]) c.restore();
       const sx = C[0] * DPR, sy = C[1] * DPR, sw = C[2] * DPR, sh = C[3] * DPR;
       V.save(); V.setTransform(1, 0, 0, 1, 0, 0);
-      if (hasFilter) { V.globalAlpha = 0.75; V.filter = `blur(${4 * DPR}px)`; V.drawImage(litC, sx, sy, sw, sh, sx, sy, sw, sh); V.filter = 'none'; V.globalAlpha = 1; }
-      else { V.shadowColor = rgba(ACC, 0.75); V.shadowBlur = 8 * DPR; }
+      if (hasFilter) { V.globalAlpha = 0.38; V.filter = `blur(${2.5 * DPR}px)`; V.drawImage(litC, sx, sy, sw, sh, sx, sy, sw, sh); V.filter = 'none'; V.globalAlpha = 1; }
+      else { V.shadowColor = rgba(ACC, 0.38); V.shadowBlur = 5 * DPR; }
       V.drawImage(litC, sx, sy, sw, sh, sx, sy, sw, sh);
       V.restore();
     });
@@ -224,7 +216,7 @@
   function pen(base, lit, m, pts, p, color, o = {}) {
     if (p <= 0 || !pts || pts.length < 2) return;
     if (p < 1) touch(0.1);
-    const key = o.key || 'o', w = o.w || 3.6;
+    const key = o.key || 'o', w = o.w || 2.8;
     const ol = (m.__ol ??= {})[key]?.src === pts ? m.__ol[key] : (m.__ol[key] = { src: pts, ...outline(pts, w) });
     const k = Math.max(1, Math.round((pts.length - 1) * clamp(p, 0, 1)));
     const body = new Path2D(); body.moveTo(ol.Lf[0][0], ol.Lf[0][1]);
@@ -232,17 +224,12 @@
     for (let i = k; i >= 0; i--) body.lineTo(ol.Rt[i][0], ol.Rt[i][1]);
     body.closePath();
     const c = colorOf(m, color);
-    base.save(); base.lineJoin = 'round'; base.lineWidth = 2.5; base.strokeStyle = EDGE; base.stroke(body); base.beginPath(); base.arc(pts[k][0], pts[k][1], ol.hw[k] + 1.2, 0, Math.PI * 2); base.fillStyle = EDGE; base.fill(); base.restore();
-    lit.save(); lit.fillStyle = c; lit.fill(body); lit.beginPath(); lit.arc(pts[k][0], pts[k][1], ol.hw[k], 0, Math.PI * 2); lit.arc(pts[0][0], pts[0][1], ol.hw[0], 0, Math.PI * 2); lit.fill(); lit.restore();
-  }
-  // Our chrome for cards and chips: stepped corners, dark glass, an accent edge, a glint along the top.
-  function chrome(c, x, y, w, h, o = {}) {
-    const path = steppedPath(x, y, w, h, o.corner ?? 2 * P), edge = o.edge || ACC;
-    c.save();
-    c.fillStyle = o.fill || GLASS; c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 14; c.shadowOffsetY = 4; c.fill(path);
-    c.shadowColor = rgba(edge, 0.7); c.shadowBlur = 8; c.shadowOffsetY = 0; c.strokeStyle = edge; c.lineWidth = 1.5; c.globalAlpha *= 0.9; c.stroke(path);
-    c.globalAlpha *= 0.6; c.shadowBlur = 0; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 3 * P, y + 1.5); c.lineTo(x + Math.min(w * 0.45, 90), y + 1.5); c.stroke();
-    c.restore();
+    base.save(); lit.save(); base.lineJoin = 'round'; base.lineWidth = 2; base.strokeStyle = base.fillStyle = EDGE; lit.fillStyle = c;
+    base.stroke(body); lit.fill(body);
+    for (const i of [0, k]) for (const ctx of [base, lit]) {
+      ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], ol.hw[i] + (ctx === base ? 1 : 0), 0, Math.PI * 2); ctx.fill();
+    }
+    base.restore(); lit.restore();
   }
   // Words typing themselves in; the last couple land white.
   function typed(c, str, x, y, font, color, u, o = {}) {
@@ -295,7 +282,7 @@
   // The card fonts load on first use; measuring before they arrive gave widths for the fallback font, and the text
   // then grew past its card once the real one loaded. Everything waits for them once (never more than 1.5 s).
   let fontsOk = null;
-  const fontsReady = () => (fontsOk ??= Promise.race([Promise.all([`500 13px ${MONO}`, `700 11px ${MONO}`, `800 16px ${DOTO}`].map((f) => document.fonts?.load(f))), sleep(1500)]).catch(() => {}));
+  const fontsReady = () => (fontsOk ??= Promise.race([Promise.all([`500 13px ${MONO}`, `700 11px ${MONO}`, `700 16px ${MONO}`].map((f) => document.fonts?.load(f))), sleep(1500)]).catch(() => {}));
   function wrapped(c, rows, x, y, lh, font, color, u) {
     const total = rows.reduce((s, r) => s + r.length + 1, 0);
     let left = reduced() ? total : Math.floor(total * clamp(u, 0, 1));
@@ -331,17 +318,12 @@
   }
 
   // ---------------------------------------------------------------- names: pixel tags on the calmest free spot
-  // A solid teal tag with a hard drop shadow; it lands in three pixel steps. Names, step numbers and buttons share it.
   const CHIP = (k = 1) => `700 ${11 * k}px ${MONO}`;
   const pillSize = (s) => [Math.round(textW(s, CHIP()) + 22), 23];
   function chip(b, x, y, w, h, str, age, o = {}) {
     const k = o.k || 1, cx = x + w / 2, cy = y + h / 2 + 0.5, type = (age - 0.08) / (0.12 + String(str).length * 0.025), fill = o.color || ACC;
-    const u = clamp(age / 0.2, 0, 1), drop = reduced() ? 0 : Math.round((1 - u) * 3) * 3;
-    b.save(); b.translate(0, -drop);
-    if (o.down) b.translate(0, 2);
-    b.fillStyle = mixHex(fill, '#000000', 0.62); b.fill(steppedPath(x, y + (o.down ? 1 : 3), w, h, P));
-    b.fillStyle = o.hover ? mixHex(fill, '#ffffff', 0.3) : fill; b.fill(steppedPath(x, y, w, h, P));
-    b.fillStyle = 'rgba(255,255,255,0.55)'; b.fillRect(x + P, y + 1, w - 2 * P, 1.5); b.fillStyle = 'rgba(3,39,34,0.25)'; b.fillRect(x + P, y + h - 2.5, w - 2 * P, 1.5);
+    b.save(); b.globalAlpha *= reduced() ? 1 : clamp(age / .16, 0, 1);
+    chipFace(b, x, y, w, h, { ...o, color: fill, filled: true });
     typed(b, str, cx, cy, CHIP(k), INKDARK, type, { anchor: 'middle', baseline: 'middle', land: false });
     b.restore();
   }
@@ -394,11 +376,13 @@
     const subText = sub ? ellipsize(String(sub).replace(/\s+/g, ' '), w - 44, `400 11px ${MONO}`) : '';
     return add({ z: 8, p: 1, kind: 'toast', box: [bx - 4, by - 4, w + 8, h + 20], live: () => true, draw(b, l, t) {
       const u = clamp((t - this.born) / 0.25, 0, 1), out = this.leave ? clamp((t - this.leave) / 0.3, 0, 1) : 0;
-      b.save(); b.globalAlpha *= 1 - out; b.translate(0, (1 - back(u)) * 10);
+      b.save(); b.globalAlpha *= 1 - out; b.translate(0, motion((1 - back(u)) * 10));
       chrome(b, bx, by, w, h);
       const cx = bx + 16, cy = by + 14;
-      if (o.spin) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, on = (Math.floor(t * 10) - k + 8) % 8 < 3; b.fillStyle = on ? ACC : DEEP; b.fillRect(Math.round(cx + Math.cos(a) * 6) - 1.5, Math.round(cy + Math.sin(a) * 6) - 1.5, 3, 3); }
-      else { b.fillStyle = ACC; [[-5, 0], [-2, 3], [1, 0], [4, -3], [7, -6]].forEach(([dx, dy]) => b.fillRect(cx + dx - 1.5, cy + dy - 1.5, 3, 3)); }
+      if (o.spin) {
+        const start = motion(t * 5);
+        b.beginPath(); b.arc(cx, cy, 6, start, start + 4.7); b.lineWidth = 2; b.lineCap = 'round'; b.strokeStyle = ACC; b.stroke();
+      } else icon(b, cx, cy, 'check', ACC);
       typed(b, ellipsize(str, w - 44, `600 11px ${MONO}`), bx + 32, by + 18, `600 11px ${MONO}`, TEXT, (t - this.born) / 0.4);
       if (subText) typed(b, subText, bx + 32, by + 36, `400 11px ${MONO}`, DIM, (t - this.born - 0.2) / 0.6);
       b.restore();
@@ -433,7 +417,7 @@
       s.draw = function (b, l) { if (this.fa) { const path = new Path2D(); pts.forEach((q, i) => (i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]))); b.fillStyle = rgba(colorOf(this, this.color), 0.11 * this.fa); b.fill(path); } pen(b, l, this, pts, this.p, this.color); };
       await drawStroke(s); sfx('scan'); await tween(0.2, (u) => (s.fa = u)); await name(m.part, s.marked, m.label);
     },
-    async underline(m) { const [x, y, w, h] = rectOf(m), s = strokeMark(m.part, handLine([x - 2, y + h + 3], [x + w + 2, y + h + 3 + rnd(-1.5, 1.5)], { bow: rnd(0.01, 0.035) }), tone(m.tone), { w: 3.2 }); await drawStroke(s); await name(m.part, [x, y, w, h + 4], m.label); await rest(x + w, y + h); },
+    async underline(m) { const [x, y, w, h] = rectOf(m), s = strokeMark(m.part, handLine([x - 2, y + h + 3], [x + w + 2, y + h + 3 + rnd(-1.5, 1.5)], { bow: rnd(0.01, 0.035) }), tone(m.tone), { w: 2.6 }); await drawStroke(s); await name(m.part, [x, y, w, h + 4], m.label); await rest(x + w, y + h); },
     async strike(m) { const [x, y, w, h] = rectOf(m), s = strokeMark(m.part, handLine([x - 3, y + h / 2 + rnd(-1, 1)], [x + w + 3, y + h / 2 + rnd(-1.5, 1)]), tone(m.tone || 'coral'), { w: 3 }); await drawStroke(s); await name(m.part, [x, y, w, h], m.label); await rest(x + w, y + h / 2); },
     check: (m) => { const [x, y] = glyphSpot(m); return glyph(m, [handLine([x - 9, y - 1], [x - 2, y + 7], { jitter: 1 }), handLine([x - 2, y + 7], [x + 11, y - 9], { jitter: 1, bow: 0.04 })], tone(m.tone || 'lime')); },
     cross: (m) => { const [x, y] = glyphSpot(m); return glyph(m, [handLine([x - 8, y - 8], [x + 8, y + 8], { jitter: 1 }), handLine([x + 8, y - 8], [x - 8, y + 8], { jitter: 1 })], tone(m.tone || 'coral')); },
@@ -456,7 +440,7 @@
     },
     async label(m) { const box = rectOf(m), str = m.text || m.label, r = nameSpot(box, str); await fly(r[0] + r[2] - 8, r[1] + 19); sfx('pop'); pillMark(m.part, r, str); },
     async write(m) {
-      const [x0, y0, w0, h0] = rectOf(m), str = m.text || m.label, S0 = scr(), size = clamp(Math.min(m.size ?? 30, ((S0[2] - S0[0] - 40) / Math.max(1, textW(str, `800 30px ${DOTO}`))) * 30), 12, 64), font = `800 ${size}px ${DOTO}`, w = textW(str, font);
+      const [x0, y0, w0, h0] = rectOf(m), str = m.text || m.label, S0 = scr(), size = clamp(Math.min(m.size ?? 30, ((S0[2] - S0[0] - 40) / Math.max(1, textW(str, `700 30px ${MONO}`))) * 30), 12, 64), font = `700 ${size}px ${MONO}`, w = textW(str, font);
       const x = clamp(x0, scr()[0], scr()[2] - w), y = y0 + h0 + size * 1.05;
       const s = add({ z: 4, part: m.part, screen: true, color: tone(m.tone), box: [x - 4, y - size, w + 8, size * 1.4], marked: [x, y - size, w, size * 1.2], draw(b) { typed(b, str, x, y, font, colorOf(this, this.color), this.p, { rim: 5 }); } });
       await trace(handLine([x, y - size * 0.3], [x + w, y - size * 0.3], { jitter: 1 }), 0.4 + str.length * 0.06, (e) => (s.p = e)); await rest(x + w, y);
@@ -469,18 +453,13 @@
       await name(m.part, s.marked, m.label);
     },
     async spotlight(m) {
-      const [x, y, w, h] = rectOf(m), p = 8, g = (v) => Math.round(v / P) * P, hole = [g(x - p), g(y - p), g(w + 2 * p), g(h + 2 * p)];
+      const [x, y, w, h] = rectOf(m), pad = 8;
+      const hole = surface(x - pad, y - pad, w + 2 * pad, h + 2 * pad, (m.at.r ?? shapeRadius(w, h)) + pad);
       add({ z: 0, part: m.part, screen: true, p: 1, box: () => [0, 0, W, H], draw(b, l, t) {
-        const u = clamp((t - this.born) / 0.5, 0, 1), BAND = 6, e = BAND * P;
-        b.fillStyle = `rgba(3,14,16,${0.62 * u})`;
-        const outer = new Path2D(); outer.rect(0, 0, W, H); outer.rect(hole[0] - e, hole[1] - e, hole[2] + 2 * e, hole[3] + 2 * e); b.fill(outer, 'evenodd');
-        // a dithered falloff round the opening (our pixels) instead of a blur
-        for (let gy = Math.floor((hole[1] - e) / P); gy < (hole[1] + hole[3] + e) / P; gy++) for (let gx = Math.floor((hole[0] - e) / P); gx < (hole[0] + hole[2] + e) / P; gx++) {
-          const cx = gx * P + 2, cy = gy * P + 2, dx = Math.max(hole[0] - cx, 0, cx - hole[0] - hole[2]), dy = Math.max(hole[1] - cy, 0, cy - hole[1] - hole[3]), d = Math.hypot(dx, dy) / P;
-          if (d === 0) continue;
-          if (d < BAND && (d / BAND) * 16 * u < B4[(((gy % 4) + 4) % 4) * 4 + (((gx % 4) + 4) % 4)] + 0.5) continue;
-          b.fillRect(gx * P, gy * P, P, P);
-        }
+        const u = reduced() ? 1 : clamp((t - this.born) / 0.4, 0, 1);
+        b.fillStyle = rgba(INKDARK, 0.72 * u);
+        const outer = new Path2D(hole); outer.rect(0, 0, W, H); b.fill(outer, 'evenodd');
+        b.strokeStyle = rgba(ACC, 0.6 * u); b.lineWidth = 1; b.stroke(hole);
       } });
       sfx('focus'); await fly(x + w * 0.85, y + h + 10); await name(m.part, [x, y, w, h], m.label);
     },
@@ -504,7 +483,7 @@
         const u = 0.5 + 0.5 * Math.sin(t * 4), path = new Path2D(); pts.forEach((q, i) => (i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1])));
         b.fillStyle = rgba(colorOf(this, this.color), 0.06 + 0.07 * u); b.fill(path); l.save(); l.globalAlpha *= 0.85 + 0.15 * u; pen(b, l, this, pts, 1, this.color); l.restore(); return;
       }
-      pen(b, l, this, pts, this.p, this.color, { w: hov ? 2.8 : 3.6 });
+      pen(b, l, this, pts, this.p, this.color, { w: hov ? 2.2 : 2.8 });
     } });
     await drawStroke(s); await name(m.part, s.marked, m.label);
     const px = x + Math.min(w * 0.72, w - 10), py = y + h * 0.68;
@@ -529,12 +508,12 @@
     }
     const end = curve[curve.length - 1], prev = curve[Math.max(0, curve.length - 8)], ang = Math.atan2(end[1] - prev[1], end[0] - prev[0]), hl = rnd(11, 15), sp = rnd(2.5, 2.8);
     const head = handLine([end[0] + Math.cos(ang + sp) * hl, end[1] + Math.sin(ang + sp) * hl], end, { jitter: 0.5 }).concat(handLine(end, [end[0] + Math.cos(ang - sp) * hl, end[1] + Math.sin(ang - sp) * hl], { jitter: 0.5 }));
-    // flow: bright squares run along it once it's drawn, like a flow diagram's moving links (still, with reduced motion).
+    // flow: bright points run along it once it's drawn, like a flow diagram's moving links (still, with reduced motion).
     const L = o.flow ? len(curve) : 0;
     const s = strokeMark(part, curve, tone(o.tone), { screen: o.screen ?? true, hp: 0, box: () => boxOf([...curve, ...head]), live: o.flow ? () => !reduced() && s.hp >= 1 : undefined,
       more(bb, l, t) {
         if (this.hp) pen(bb, l, this, head, this.hp, this.color, { key: 'h' });
-        if (o.flow && this.hp >= 1) { const gap = L / Math.max(1, Math.round(L / 46)), d0 = reduced() ? gap / 2 : (t * 60) % gap; l.fillStyle = HOT; for (let d = d0; d < L; d += gap) { const [px, py] = at(curve, d / L); l.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4); } }
+        if (o.flow && this.hp >= 1) { const gap = L / Math.max(1, Math.round(L / 46)), d0 = reduced() ? gap / 2 : (t * 60) % gap; l.fillStyle = HOT; for (let d = d0; d < L; d += gap) { const [px, py] = at(curve, d / L); l.beginPath(); l.arc(px, py, 2, 0, 2 * Math.PI); l.fill(); } }
       } });
     await drawStroke(s); await trace(head, 0.22, (e) => (s.hp = e)); await rest(end[0], end[1]);
     return s;
@@ -549,9 +528,9 @@
       for (let i = 0; i < Math.min(str.length, 24); i++) { sfx('key'); await sleep(35 + Math.random() * 35); }
       add({ z: 4, part: m.part, screen: true, p: 1, box: [x - 4, y - 30, w + 8, h + 34], live: (t) => t - n0 < 3, draw(b, l, t) {
         const age = t - n0; if (age > 3.2) return;
-        if (Math.floor(age * 2) % 2 === 0) { l.fillStyle = this.color; l.fillRect(x + 8, y + 5, 2, h - 10); }
+        if (reduced() || Math.floor(age * 2) % 2 === 0) { l.fillStyle = this.color; l.fillRect(x + 8, y + 5, 2, h - 10); }
         const shown = ellipsize(`typed: ${str.replace(/\s+/g, ' ')}`, 360, font), tw = textW(shown, font) + 16;
-        b.globalAlpha *= clamp(1 - (age - 2.6) / 0.6, 0, 1); chrome(b, x, y - 28, tw, 22, { corner: P }); typed(b, shown, x + 8, y - 13, font, TEXT, age / 0.5);
+        b.globalAlpha *= clamp(1 - (age - 2.6) / 0.6, 0, 1); chrome(b, x, y - 28, tw, 22, { corner: R.glass.RADIUS }); typed(b, shown, x + 8, y - 13, font, TEXT, age / 0.5);
       } });
       await rest(x + w, y + h);
     },
@@ -567,6 +546,7 @@
     },
     async emote(m) {
       const [x, y] = tipNow(); sidekick()?.act?.(m.name);
+      if (reduced()) return;
       for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2 + rnd(-0.2, 0.2), r0 = rnd(30, 40), ln = rnd(10, 16), col = k % 3 ? ACC : tone('amber'); add({ z: 9, p: 1, box: [x - 90, y - 90, 180, 180], live: () => true, draw(b, l, t) { const u = (t - this.born) / 0.8; if (u > 1) { this.alive = false; return; } const r = r0 + u * 22; l.save(); l.globalAlpha *= 1 - u; l.strokeStyle = col; l.lineWidth = 3; l.lineCap = 'round'; l.beginPath(); l.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); l.lineTo(x + Math.cos(a) * (r + ln), y + Math.sin(a) * (r + ln)); l.stroke(); l.restore(); } }); }
       sfx(m.name === 'hype' ? 'hype' : 'pop'); await sleep(900);
     },
@@ -616,15 +596,47 @@
       shut(id);
     }
   }
+  // Reflow into a side column before scaling. Presentation modes use the whole desktop.
+  function cardWidth(m) {
+    const S = scr(), width = S[2] - S[0], available = width - 40;
+    if (deepParts.has(m.part) || m.card_size === 'full') return available;
+    const column = R.sidebar?.on ? R.sidebar.width - 32 : clamp(Math.floor(width * 0.35), 340, 500);
+    return Math.min(available, column);
+  }
+  function openingScale(m, w, h) {
+    const S = scr(), zoom = m.card_size === 'small' ? 0.8 : m.card_size === 'large' ? 1.1 : 1;
+    return Math.min(zoom, cardWidth(m) / w, (S[3] - S[1] - 86) / (h + 14));
+  }
+
   // A card opening: the cursor drags its corner out. Returns the card mark; draw(b, l, t, x, y) paints its insides.
   // Taller than the screen allows: it opens at the tallest it may be and its insides scroll (wheel or trackpad), so
   // nothing in it is ever cut off.
   // The pin button in a card's title bar, centred on (px, py): drawn like the full-screen and close buttons; pinned, it
   // sits on a lit tile (the filled-button look), so the state shows by shape as well as colour.
-  function pinIcon(b, px, py, m) {
-    if (m.pinned) { b.fillStyle = m.hoverPin ? HOT : ACC; b.fillRect(px - 10, py - 9, 20, 18); }
-    b.fillStyle = m.pinned ? INKDARK : m.hoverPin ? HOT : DIM;
-    b.fillRect(px - 4, py - 6, 8, 2); b.fillRect(px - 2, py - 4, 4, 4); b.fillRect(px - 5, py, 10, 2); b.fillRect(px - 1, py + 2, 2, 4);
+  const icons = {
+    check: 'M-5 0l3.5 3.5L6 -4', close: 'M-4 -4L4 4M4 -4L-4 4',
+    pin: 'M-4 -5H4M-3 -5v4L-5 2H5L3 -1V-5M0 2V6',
+    save: 'M0 -6V2M-3 -1L0 2L3 -1M-5 2V5H5V2',
+    expand: 'M-5 -2V-5H-2M2 -5H5V-2M5 2V5H2M-2 5H-5V2',
+    shrink: 'M-5 -2H-2V-5M2 -5V-2H5M5 2H2V5M-2 5V2H-5',
+    grip: 'M-5 3L3 -5M0 3L3 0',
+  };
+  function icon(b, x, y, name, color) {
+    b.save(); b.translate(x, y); b.lineWidth = 1.5; b.lineCap = b.lineJoin = 'round'; b.strokeStyle = color;
+    b.stroke(new Path2D(icons[name])); b.restore();
+  }
+  function cardHeader(b, x, y, w, m, title, age, reminders = false) {
+    const right = x + w, cy = y + 13, px = right - (reminders ? 44 : 70);
+    b.fillStyle = DEEP; b.fillRect(x + 10, y + 26, w - 20, 1);
+    const font = `500 11px ${MONO}`;
+    if (title) typed(b, ellipsize(String(title), w - (reminders ? 76 : 128), font), x + 14, y + 17, font, TEXT, age / 0.4);
+    if (m.pinned) { b.fillStyle = ACC; b.fill(surface(px - 10, cy - 9, 20, 18)); }
+    icon(b, px, cy, 'pin', m.pinned ? INKDARK : m.hoverPin ? HOT : DIM);
+    if (!reminders) {
+      icon(b, right - 95, cy, 'save', m.hoverSave ? HOT : m.saved && now() - m.saved < 1.2 ? ACC : DIM);
+      icon(b, right - 44, cy, m.full ? 'shrink' : 'expand', m.hoverFull ? HOT : DIM);
+    }
+    icon(b, right - 18, cy, 'close', m.hoverClose ? HOT : DIM);
   }
   async function card(m, w, h, inner, o = {}) {
     let full = h;
@@ -640,51 +652,32 @@
       const before = [...new Set(marks.filter((q) => q.alive && q.card && !q.local && !q.leaving && q.part !== m.part).map((q) => q.part))];
       for (const id of before) { R.ink.send?.({ type: 'ink_closed', part: id }); fadeOut(partMarks(id), 0.35); }
       const SW = S0[2] - S0[0], SH = S0[3] - S0[1] - 80;
-      k = Math.max(1, Math.min((SW * 0.86) / w, (SH * 0.94) / h, 2.6));
+      k = Math.min((SW * 0.86) / w, (SH * 0.94) / h, 2.6);
       x = S0[0] + (SW - w * k) / 2; y = S0[1] + Math.max(8, (SH - h * k) / 2);
     } else {
-      const fit = Math.max(1, Math.min((S0[2] - S0[0] - 32) / (w + 8), (S0[3] - S0[1] - 100) / (h + 14)));
-      k = Math.min(m.card_size === 'small' ? 0.8 : m.card_size === 'large' ? 1.5 : 1, fit);
+      k = openingScale(m, w, h);
       [x, y] = roomFor(Math.round(w * k), Math.round(h * k), m.part);
     }
     const bar = o.bar === false ? 0 : 26;
     const c = add({ z: 2, part: m.part, card: true, kind: m.kind, cw: 0, ch: 0, p: 0, done: 0, w, h, ox: x, oy: y, k, deep, sy: 0, scrollMax: Math.max(0, full - h), color: tone(m.tone), live: o.live, box: () => [x - 4, y - 4, w + 8, h + 14],
+      // The pen moves in screen points, not the card's unscaled content coordinates.
+      point(px, py) {
+        return [x + this.dx + px * this.k, y + this.dy + clamp(bar + py - this.sy, bar, h) * this.k];
+      },
       draw(b, l, t) {
         if (this.cw < 4) return;
-        chrome(b, x, y, this.cw, this.ch, { edge: o.edge ? colorOf(this, this.color) : ACC });
+        chrome(b, x, y, this.cw, this.ch, { edge: o.edge ? colorOf(this, this.color) : BORDER });
         if (this.p < 1) return;
-        if (bar) {
-          b.fillStyle = 'rgba(120,255,226,0.06)'; b.fillRect(x + 2, y + 2, w - 4, bar - 2);
-          b.fillStyle = DEEP; b.fillRect(x + 2, y + bar, w - 4, 1);
-          [0, 1].forEach((k) => { b.fillStyle = k ? DEEP : ACC; b.fillRect(x + 12 + k * 12, y + 11, 5, 5); });
-          if (o.title) typed(b, ellipsize(String(o.title).toLowerCase(), w - 206, `500 10px ${MONO}`), x + w / 2, y + 17, `500 10px ${MONO}`, DIM, (t - this.done) / 0.4, { anchor: 'middle' });
-          // pin: a pixel pushpin with the full-screen and close buttons, drawn like them; pinned, it sits on a lit tile
-          // (the filled-button look), so the state shows by shape as well as colour. The card stays until its ×.
-          pinIcon(b, x + w - 70, y + 13, this);
-          // save as image: a pixel arrow down into a tray, left of the pin
-          { const sx = x + w - 95, sy = y + 13; b.fillStyle = this.hoverSave ? HOT : this.saved && now() - this.saved < 1.2 ? ACC : DIM;
-            b.fillRect(sx - 1, sy - 6, 2, 7); b.fillRect(sx - 3, sy - 1, 6, 2); b.fillRect(sx - 2, sy + 1, 4, 1); b.fillRect(sx - 5, sy + 3, 10, 2); b.fillRect(sx - 5, sy + 1, 2, 2); b.fillRect(sx + 3, sy + 1, 2, 2); }
-          // full screen: four pixel corners (pointing in once it's full)
-          { const fx = x + w - 44, fy = y + 13, s = 4, f = this.full ? -1 : 1;
-            b.fillStyle = this.hoverFull ? HOT : DIM;
-            for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-              const cx = fx + sx * s, cy = fy + sy * s;
-              b.fillRect(cx - (sx * f < 0 ? 0 : 2), cy - 1, 3, 2); b.fillRect(cx - 1, cy - (sy * f < 0 ? 0 : 2), 2, 3);
-            } }
-          // close: a small pixel ×
-          const cx = x + w - 18, cy = y + 13, hot = this.hoverClose;
-          b.fillStyle = hot ? HOT : DIM; for (let k = -3; k <= 3; k++) { b.fillRect(cx + k - 1, cy + k - 1, 2, 2); b.fillRect(cx + k - 1, cy - k - 1, 2, 2); }
-        }
+        if (bar) cardHeader(b, x, y, w, this, o.title, t - this.done);
         // A last guard: nothing inside a card is drawn outside it.
         for (const c of [b, l]) { c.save(); c.beginPath(); c.rect(x + 2, y + bar + 1, w - 4, h - bar - 3); c.clip(); }
-        try { inner.call(this, b, l, t, x, y + bar - this.sy, t - this.done); } finally { b.restore(); l.restore(); }
+        try { inner.call(this, b, l, t, x, y + bar - this.sy, reduced() ? Infinity : t - this.done); } finally { b.restore(); l.restore(); }
         if (this.scrollMax > 0) {
           const top = y + bar + 6, len = h - bar - 12, th = Math.max(18, (len * h) / full), ty = top + (len - th) * (this.sy / this.scrollMax);
           b.fillStyle = rgba(ACC, 0.15); b.fillRect(x + w - 7, top, 2, len);
           b.fillStyle = ACC; b.fillRect(x + w - 7, ty, 2, th);
         }
-        // resize grip: three pixel steps in the bottom right corner
-        if (this.p >= 1 && !this.full) { b.fillStyle = this.hoverGrip ? HOT : rgba(ACC, 0.45); for (let k = 0; k < 3; k++) for (let j = 0; j <= k; j++) b.fillRect(x + w - 6 - j * 4, y + h - 14 + k * 4, 2, 2); }
+        if (this.p >= 1 && !this.full) icon(b, x + w - 11, y + h - 11, 'grip', this.hoverGrip ? HOT : BORDER);
       },
       hits() {
         const out = bar ? [{ rect: [x + w - 28, y + 2, 26, 22], kind: 'close', part: m.part }, { rect: [x + w - 54, y + 2, 22, 22], kind: 'full', part: m.part }, { rect: [x + w - 82, y + 2, 24, 22], kind: 'pin', part: m.part }, { rect: [x + w - 106, y + 2, 22, 22], kind: 'save', part: m.part, title: o.title || m.kind }, { rect: [x, y, w - 108, bar], kind: 'drag', part: m.part }] : [{ rect: [x, y, w, Math.min(h, 24)], kind: 'drag', part: m.part }];
@@ -707,7 +700,7 @@
     await tween(0.45, (u) => { const e = ease(u); c.cw = w * e; c.ch = h * e; penApi()?.set?.(x + c.cw * k, y + c.ch * k); });
     c.p = 1; c.done = now(); touch(1.5); syncClearAll();
     if (m.card_size === 'full' && !c.full) await toggleFull(c);
-    if (m.tie?.rect) { const T = locRect(m.tie.rect), C = [x, y, w, h], tc = [T[0] + T[2] / 2, T[1] + T[3] / 2]; await arrow(m.part, edgeToward(T, [x + w / 2, y + h / 2], 6), edgeToward(C, tc, 6), { bend: -0.2, screen: false }); }
+    if (m.tie?.rect) { const T = locRect(m.tie.rect), C = xf(c, [x, y, w, h]), tc = [T[0] + T[2] / 2, T[1] + T[3] / 2]; await arrow(m.part, edgeToward(T, [C[0] + C[2] / 2, C[1] + C[3] / 2], 6), edgeToward(C, tc, 6), { bend: -0.2, screen: false }); }
     return c;
   }
   const BODY = `400 13px ${MONO}`, SMALL = `400 11px ${MONO}`;
@@ -718,22 +711,41 @@
   // A row of sources: favicon (or a dot) and name, each opening its link.
   function sourcesRow(c, list, x, y, w, t) {
     let cx = x; const hits = [];
-    c.font = `500 10px ${MONO}`; c.fillStyle = DIM; c.fillText('SOURCES', cx, y); cx += textW('SOURCES', c.font) + 12;
+    c.font = SMALL; c.fillStyle = DIM; c.fillText('Sources', cx, y); cx += textW('Sources', SMALL) + 14;
     for (const s of list) {
-      const nw = textW(s.name, SMALL) + 26;
+      const nw = textW(s.name, SMALL) + 36;
       if (cx + nw > x + w) break;
-      if (s.img?.complete && s.img.naturalWidth) c.drawImage(s.img, cx, y - 10, 12, 12); else { c.fillStyle = MID; c.fillRect(cx + 3, y - 7, 6, 6); }
-      typed(c, s.name, cx + 16, y, SMALL, DIM, t / 0.4);
-      hits.push({ rect: [cx - 2, y - 13, nw, 18], kind: 'link', url: s.url });
+      c.fillStyle = rgba(ACC, 0.08); c.fill(surface(cx - 6, y - 16, nw - 8, 24));
+      if (s.img?.complete && s.img.naturalWidth) c.drawImage(s.img, cx, y - 10, 12, 12); else dot(c, cx + 6, y - 4, 3, MID);
+      typed(c, s.name, cx + 16, y, SMALL, ACC, t / 0.4);
+      hits.push({ rect: [cx - 6, y - 16, nw - 8, 24], kind: 'link', url: s.url });
       cx += nw;
     }
     return hits;
   }
   const loadIcons = (list) => (list ?? []).map((s) => { const o = { ...s }; if (s.icon) { o.img = new Image(); o.img.onload = () => touch(); o.img.src = s.icon; } return o; });
+  const MODEL_FONT = `600 10px ${MONO}`;
+  function modelLabel(text) {
+    const rows = wrapRows(text, 132, MODEL_FONT);
+    return { rows, w: Math.max(...rows.map((r) => textW(r, MODEL_FONT))), h: rows.length * 13 };
+  }
+  function graphDots({ dots = [], x_range, y_range }) {
+    const within = (v, range) => !range || (v >= Math.min(...range) && v <= Math.max(...range));
+    return dots.filter(d => within(d.x, x_range) && within(d.y, y_range));
+  }
+  function labelBox(px, py, { w, h }, width, height, taken) {
+    const left = clamp(px - w / 2, 10, width - w - 10);
+    const spots = [[left, py - h - 9], [left, py + 9], [px + 8, py - h / 2], [px - w - 8, py - h / 2]];
+    for (const [x, y] of spots) {
+      if (x < 8 || y < 4 || x + w > width - 8 || y + h > height - 8) continue;
+      const rect = [x, y, w, h];
+      if (!taken.some((r) => overlap(r, grow(rect, 3)))) return rect;
+    }
+  }
   const CARDS_DRAW = {
     async card(m) {
-      const HEAD = `800 22px ${DOTO}`, srcs = loadIcons(m.sources);
-      // Everything shown: laid out 340 wide, then 440 and 560 while it's taller than the screen allows; past that it scrolls.
+      const HEAD = `600 20px ${MONO}`, srcs = loadIcons(m.sources);
+      // Use spare column width for long answers before scrolling.
       const lay = (w) => {
         const heads = m.heading ? wrapRows(m.heading, w - 40, HEAD) : [], head = heads.length ? heads.length * 26 + 14 : 0;
         const rows = m.text ? wrapRows(m.text, w - 40, BODY) : [], items = (m.items ?? []).map((it) => wrapRows(it, w - 64, BODY));
@@ -741,15 +753,14 @@
         return { w, heads, head, rows, items, h };
       };
       let L = lay(340);
-      for (const wide of [440, 560]) if (L.h > maxCardH()) L = lay(wide);
+      for (const wide of [440, 560]) if (L.h > maxCardH()) L = lay(Math.min(wide, cardWidth(m)));
       const { w, heads, head, rows, items, h } = L, gap = rows.length && items.length ? 10 : 0;
-      const ticks = items.map((_, i) => handLine([0, 0], [8, 0], { jitter: 0.3 }));
       let hits = [];
       const c = await card(m, w, h, function (b, l, t, x, y, age) {
         let yy = y + 18;
         heads.forEach((r, i) => typed(b, r, x + 20, yy + 18 + i * 26, HEAD, TEXT, (age - i * 0.3) / 0.6)); yy += head;
         wrapped(b, rows, x + 20, yy + 6, 19, BODY, TEXT, (age - 0.2) / (0.4 + rows.join(' ').length * 0.012)); yy += rows.length * 19 + gap;
-        items.forEach((r, i) => { const a = age - 0.4 - i * 0.25; if (a <= 0) return; pen(b, l, this, ticks[i].map(([px, py]) => [px + x + 24, py + yy + 1]), clamp(a / 0.2, 0, 1), this.color, { key: 'k' + i, w: 2.6 }); wrapped(b, r, x + 40, yy + 6, 19, BODY, TEXT, a / 0.5); yy += r.length * 19 + 6; });
+        items.forEach((r, i) => { const a = age - 0.4 - i * 0.25; if (a <= 0) return; dot(b, x + 27, yy + 1, 3, this.color); wrapped(b, r, x + 40, yy + 6, 19, BODY, TEXT, a / 0.5); yy += r.length * 19 + 6; });
         if (srcs.length) hits = sourcesRow(b, srcs, x + 20, y + h - 26 - 18, w - 40, age - 0.6);
       }, { title: m.title || 'answer' });
       c.more = () => hits.map((q) => ({ ...q, part: m.part }));
@@ -758,14 +769,14 @@
       // All of it; a long note goes wider rather than very tall.
       const narrow = wrapRows(m.text, 210 - 28, `500 13px ${MONO}`), w = narrow.length > 12 ? 320 : 210;
       const rows = w === 210 ? narrow : wrapRows(m.text, w - 28, `500 13px ${MONO}`), h = 40 + rows.length * 19;
-      await card(m, w, h, function (b, l, t, x, y, age) { b.fillStyle = colorOf(this, this.color); b.fillRect(x + 8, y + 8, w - 16, 3); wrapped(b, rows, x + 14, y + 32, 19, `500 13px ${MONO}`, TEXT, age / (0.3 + m.text.length * 0.025)); }, { bar: false, edge: true });
+      await card(m, w, h, function (b, l, t, x, y, age) { b.fillStyle = colorOf(this, this.color); b.fill(surface(x + 14, y + 10, 32, 3)); wrapped(b, rows, x + 14, y + 32, 19, `500 13px ${MONO}`, TEXT, age / (0.3 + m.text.length * 0.025)); }, { bar: false, edge: true });
       sfx('page');
     },
     // A mind map: the topic on the left, its branches beside it, each branch's points behind a +. A click on a branch
     // opens or closes its points (the map slides to make room); a click on the topic opens or closes them all. The
     // card is sized for everything open, so nothing moves out from under the pointer.
     async mindmap(m) {
-      const ROOTF = `800 16px ${DOTO}`, RW = 150, BW = 160, LW = 180, GAP = 36, PX = 16;
+      const ROOTF = `700 16px ${MONO}`, RW = 150, BW = 160, LW = 180, GAP = 36, PX = 16;
       const rootRows = wrapRows(m.title || 'topic', RW - 20, ROOTF), rootH = rootRows.length * 20 + 18;
       const B = (m.branches ?? []).slice(0, 8).map((q) => {
         const rows = wrapRows(q.text, BW - 40, BODY), leaves = (q.items ?? []).slice(0, 6).map((it) => { const r = wrapRows(it, LW - 20, SMALL); return { rows: r, h: r.length * 14 + 12 }; });
@@ -792,7 +803,7 @@
       const curve = (b, x0, y0, x1, y1) => { const mx = (x0 + x1) / 2; b.beginPath(); b.moveTo(x0, y0); b.bezierCurveTo(mx, y0, mx, y1, x1, y1); b.stroke(); };
       const c = await card(m, w, h, function (b, l, t, x, y, age) {
         const dt = clamp(t - (last || t), 0, 0.1); last = t;
-        const T = targets(), k = 1 - Math.exp(-dt * 12);
+        const T = targets(), k = reduced() ? 1 : 1 - Math.exp(-dt * 12);
         moving = false;
         B.forEach((q, i) => {
           q.y = q.y == null ? T[i].cy : q.y + (T[i].cy - q.y) * k;
@@ -803,17 +814,17 @@
         hits = [];
         const ry = y + CH / 2, grow = clamp(age / 0.5, 0, 1);
         // the topic
-        const rpath = steppedPath(x + RX, ry - rootH / 2, RW, rootH, P);
-        b.fillStyle = rgba(ACC, 0.08); b.fill(rpath); b.strokeStyle = this.hoverId === 'root' ? HOT : ACC; b.lineWidth = 2; b.stroke(rpath);
+        const rpath = surface(x + RX, ry - rootH / 2, RW, rootH);
+        b.fillStyle = rgba(ACC, 0.08); b.fill(rpath); b.strokeStyle = this.hoverId === 'root' ? HOT : ACC; b.lineWidth = 1; b.stroke(rpath);
         rootRows.forEach((r, k2) => typed(b, r, x + RX + RW / 2, ry - rootH / 2 + 22 + k2 * 20, ROOTF, TEXT, age / 0.4, { anchor: 'middle' }));
         hits.push({ rect: [x + RX, ry - rootH / 2, RW, rootH], kind: 'pick', id: 'root' });
         B.forEach((q, i) => {
           const a = clamp((age - 0.25 - i * 0.12) / 0.35, 0, 1);
           if (a <= 0) return;
           const by = y + q.y, col = tone(q.tone) ?? this.color, hot = this.hoverId === `b${i}`;
-          b.globalAlpha *= a; b.strokeStyle = rgba(col, 0.7); b.lineWidth = 2;
+          b.globalAlpha *= a; b.strokeStyle = rgba(col, 0.7); b.lineWidth = 1;
           curve(b, x + RX + RW, ry, x + BX, by);
-          const bp = steppedPath(x + BX, by - q.h / 2, BW, q.h, P);
+          const bp = surface(x + BX, by - q.h / 2, BW, q.h);
           b.fillStyle = rgba(col, hot ? 0.14 : 0.06); b.fill(bp); b.strokeStyle = hot ? HOT : col; b.stroke(bp);
           q.rows.forEach((r, k2) => typed(b, r, x + BX + 12, by - q.h / 2 + 19 + k2 * 17, BODY, TEXT, a));
           if (q.leaves.length) {
@@ -827,7 +838,7 @@
             q.leaves.forEach((L, j) => {
               const ly = y + q.ly[j];
               b.strokeStyle = rgba(col, 0.5); b.lineWidth = 1.5; curve(b, x + BX + BW, by, x + LX, ly);
-              b.fillStyle = rgba(col, 0.9); b.fillRect(x + LX, ly - 2, 4, 4);
+              dot(b, x + LX, ly, 2.5, col);
               L.rows.forEach((r, k2) => { b.font = SMALL; b.fillStyle = TEXT; b.textAlign = 'left'; b.fillText(r, x + LX + 10, ly - L.h / 2 + 15 + k2 * 14); });
             });
             b.globalAlpha /= q.op;
@@ -846,7 +857,7 @@
     // A checklist: a click on a ring ticks an item off (or back), on its words edits it, and "+ Add" adds one. The
     // sidecar asks for the words and hears every change (list_card), and sends the new items back (listItems).
     async list(m) {
-      const TITLE = `800 20px ${DOTO}`, S = { items: m.items.map(String), done: m.items.map(() => false), born: [], ver: m.items.map(() => 0), down: 0 };
+      const TITLE = `600 18px ${MONO}`, S = { items: m.items.map(String), done: m.items.map(() => false), born: [], ver: m.items.map(() => 0), down: 0 };
       const ticked = new Map(), ink = new Map();
       // The whole title and every point in full: 280 wide, wider while a point runs past three lines or it's too tall.
       const lay = (w) => {
@@ -855,7 +866,7 @@
         return { w, title, items, tops, addY: yy + 2, h: 26 + yy + 2 + 26 + 14 };
       };
       let L = lay(280);
-      for (const wide of [360, 440]) if (L.h > maxCardH() || L.items.some((r) => r.length > 3)) L = lay(wide);
+      for (const wide of [360, 440]) if (L.h > maxCardH() || L.items.some((r) => r.length > 3)) L = lay(Math.min(wide, cardWidth(m)));
       // Each item's ring, tick and strike-through, made once (and again when its words change) so the ink holds still.
       const shapes = (i) => {
         const key = `${i}.${S.ver[i]}`;
@@ -869,14 +880,14 @@
         const { w, title, items, tops } = L;
         title.forEach((r, i) => typed(b, r, x + 18, y + 30 + i * 24, TITLE, TEXT, (age - i * 0.2) / 0.4));
         items.forEach((r, i) => {
-          const a = S.born[i] != null ? t - S.born[i] : age - 0.3 - i * 0.26;
+          const a = !reduced() && S.born[i] != null ? t - S.born[i] : age - 0.3 - i * 0.26;
           if (a <= 0) return;
           const top = y + tops[i], rh = r.length * 19, done = S.done[i], [key, sh] = shapes(i), tick = `t${i}`, edit = `e${i}`;
-          if (this.hoverId === tick || this.hoverId === edit) { b.fillStyle = rgba(ACC, 0.07); b.fillRect(this.hoverId === tick ? x + 8 : x + 34, top - 5, this.hoverId === tick ? 30 : w - 42, rh + 6); }
+          if (this.hoverId === tick || this.hoverId === edit) { b.fillStyle = rgba(ACC, 0.07); b.fill(surface(this.hoverId === tick ? x + 8 : x + 34, top - 5, this.hoverId === tick ? 30 : w - 42, rh + 6)); }
           pen(b, l, this, placed(this, `r${key}`, sh.ring, x + 18, top), clamp(a / 0.3, 0, 1), done ? MID : this.color, { key: `r${key}`, w: 2.4 });
           wrapped(b, r, x + 40, top + 11, 19, BODY, done ? DIM : TEXT, a / 0.4);
           if (done) {
-            const u = ticked.has(i) ? t - ticked.get(i) : 9;
+            const u = !reduced() && ticked.has(i) ? t - ticked.get(i) : 9;
             pen(b, l, this, placed(this, `c${key}`, sh.check, x + 18, top), clamp(u / 0.2, 0, 1), HOT, { key: `c${key}`, w: 2.2 });
             sh.strikes.forEach((st, k) => pen(b, l, this, placed(this, `s${key}.${k}`, st, x + 38, top + 6 + k * 19), clamp((u - 0.1 - k * 0.2) / 0.3, 0, 1), MID, { key: `s${key}.${k}`, w: 1.8 }));
           }
@@ -914,13 +925,13 @@
       for (let i = 0; i < S.items.length; i++) { touch(0.5); await sleep(260); }
     },
     async clip(m) {
-      const TF = `800 18px ${DOTO}`, CF = `400 12px ${MONO}`;
+      const TF = `700 18px ${MONO}`, CF = `400 12px ${MONO}`;
       // The whole title and text: 320 wide, 420 when long.
       const lay = (w) => { const title = wrapRows(m.title, w - 36, TF), rows = wrapRows(m.text, w - 36, CF); return { w, title, rows, h: 26 + 62 + (title.length - 1) * 22 + rows.length * 18 }; };
       let L = lay(320);
-      if (L.h > maxCardH() || L.rows.length > 14) L = lay(420);
+      if (L.h > maxCardH() || L.rows.length > 14) L = lay(Math.min(420, cardWidth(m)));
       const { w, title, rows, h } = L, top = 56 + (title.length - 1) * 22;
-      await card(m, w, h, function (b, l, t, x, y, age) { title.forEach((r, i) => typed(b, r, x + 18, y + 30 + i * 22, TF, TEXT, (age - i * 0.2) / 0.5)); wrapped(b, rows, x + 18, y + top, 18, CF, DIM, (age - 0.3) / 1.2); }, { title: m.label || 'clipping' });
+      await card(m, w, h, function (b, l, t, x, y, age) { b.fillStyle = BORDER; b.fill(surface(x + 9, y + top - 10, 2, 14 + (rows.length - 1) * 18)); title.forEach((r, i) => typed(b, r, x + 18, y + 30 + i * 22, TF, TEXT, (age - i * 0.2) / 0.5)); wrapped(b, rows, x + 18, y + top, 18, CF, DIM, (age - 0.3) / 1.2); }, { title: m.label || 'clipping' });
     },
     async sources(m) {
       const srcs = loadIcons(m.sources), w = 360, h = 26 + 40; let hits = [];
@@ -928,7 +939,7 @@
       c.more = () => hits.map((q) => ({ ...q, part: m.part }));
     },
     async photo(m) {
-      const cells = [], cap = m.text || m.title || m.query || '';
+      const cap = m.text || m.title || m.query || '';
       // The picture first (at most 4 s), so the card takes its shape and nothing is cropped.
       const img = m.src && !m.missing ? await new Promise((res) => {
         const i = new Image(), t = setTimeout(() => res(null), 4000);
@@ -942,7 +953,7 @@
       const maxH = Math.min(300, maxCardH() - 150);
       if (iw > 360) { iw = 360; ih = iw / a; }
       if (ih > maxH) { ih = maxH; iw = ih * a; }
-      const gw = Math.max(1, Math.floor(iw / 3)), gh = Math.max(1, Math.floor(ih / 3)), pw = gw * 3, ph = gh * 3;
+      const pw = Math.max(1, Math.round(iw)), ph = Math.max(1, Math.round(ih));
       // Names for its parts (labels, as fractions of the picture): in a column each side of it, each on the side its
       // part is on and as near its height as the others allow, with a line to the part. Only when there's a picture.
       const cols = [0, 1].map((side) => (img ? m.labels ?? [] : []).filter((q) => (q.x >= 0.5 ? 1 : 0) === side).map((q) => ({ ...q, side, rows: wrapRows(q.text, 112, SMALL), p: 0 })).sort((a, q) => a.y - q.y));
@@ -964,83 +975,103 @@
         q.line = handLine(from, to, { jitter: 0.3, bow: rnd(-0.01, 0.01) }); q.to = to;
       }
       // The whole caption: a short one big, a long one in body type; the credit under it.
-      const long = cap.length > 60, CAPF = long ? `400 12px ${MONO}` : `800 16px ${DOTO}`, capLh = long ? 17 : 20;
+      const long = cap.length > 60, CAPF = long ? `400 12px ${MONO}` : `700 16px ${MONO}`, capLh = long ? 17 : 20;
       const capRows = cap ? wrapRows(cap, w - 24, CAPF) : [], credRows = m.credit ? wrapRows(m.credit, w - 24, `400 10px ${MONO}`) : [];
       // 12 above the picture, 12 between it and the caption, as at its sides.
       const capY = 12 + ah + 12 + (long ? 12 : 15), credY = capRows.length ? capY + (capRows.length - 1) * capLh + 16 : 12 + ah + 12 + 10;
       const h = 26 + 12 + ah + 12 + capRows.length * capLh + credRows.length * 14 + 12;
-      let ready = false;
-      if (img) {
-        const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
-        const c2 = cv.getContext('2d', { willReadFrequently: true });
-        c2.drawImage(img, 0, 0, gw, gh); // the frame has the picture's proportions: all of it, none cut off
-        const d = c2.getImageData(0, 0, gw, gh).data;
-        // Into the Sidekick's five LED levels with an ordered dither.
-        for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { const i = (gy * gw + gx) * 4, lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255, v = clamp(lum + (B4[(gy % 4) * 4 + (gx % 4)] / 16 - 0.5) * 0.22, 0, 0.999); cells.push([gx, gy, Math.floor(v * 5)]); }
-        ready = true;
-      }
       const c = await card(m, w, h, function (b, l, t, x, y, age) {
-        const u = clamp(age / 1, 0, 1);
-        if (ready) for (const [gx, gy, v] of cells) { if ((B4[(gy % 4) * 4 + (gx % 4)] + 0.5) / 16 > u * 1.05) continue; b.fillStyle = LED[v]; b.fillRect(x + ix + gx * 3, y + 12 + gy * 3, 3, 3); }
-        else { b.fillStyle = 'rgba(14,92,96,0.25)'; b.fillRect(x + ix, y + 12, pw, ph); typed(b, 'no picture found', x + w / 2, y + 12 + ph / 2, SMALL, DIM, 1, { anchor: 'middle' }); }
+        const frame = surface(x + ix, y + 12, pw, ph);
+        b.save(); b.clip(frame);
+        if (img) {
+          b.globalAlpha *= clamp(age / 0.4, 0, 1);
+          b.drawImage(img, x + ix, y + 12, pw, ph);
+        } else {
+          b.fillStyle = rgba(DEEP, 0.25); b.fill(frame);
+          typed(b, 'no picture found', x + w / 2, y + 12 + ph / 2, SMALL, DIM, 1, { anchor: 'middle' });
+        }
+        b.restore();
         capRows.forEach((r, i) => typed(b, r, x + w / 2, y + capY + i * capLh, CAPF, TEXT, (age - 0.6 - i * 0.15) / 0.5, { anchor: 'middle' }));
         credRows.forEach((r, i) => typed(b, r, x + w / 2, y + credY + i * 14, `400 10px ${MONO}`, DIM, (age - 0.8) / 0.4, { anchor: 'middle' }));
         named.forEach((q, i) => {
           if (q.p <= 0) return;
           pen(b, l, this, placed(this, `n${i}`, q.line, x, y), q.p, this.color, { key: `n${i}`, w: 2.2 });
           q.rows.forEach((r, k) => typed(b, r, x + (q.side ? ix + pw + 10 : ix - 10), y + 12 + q.top + 10 + k * 13, SMALL, TEXT, (t - q.born) / 0.25, { anchor: q.side ? 'start' : 'end' }));
-          if (q.p >= 1) { const px = Math.round(x + q.to[0]), py = Math.round(y + q.to[1]); b.fillStyle = INKDARK; b.fillRect(px - 4, py - 4, 8, 8); l.fillStyle = HOT; l.fillRect(px - 2, py - 2, 4, 4); }
+          if (q.p >= 1) { const px = Math.round(x + q.to[0]), py = Math.round(y + q.to[1]); dot(b, px, py, 4, INKDARK); dot(l, px, py, 2, HOT); }
         });
       }, { title: 'photo' });
       sfx('scan');
       // Each name in the order given, once the picture is in: its line runs from the words to the part.
       if (named.length) {
-        const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
         await sleep(700);
-        for (const q of named) { q.born = now(); await trace(q.line.map(([px, py]) => [px + x, py + y]), 0.3, (e) => (q.p = e)); sfx('blip'); }
+        for (const q of named) { q.born = now(); await trace(q.line.map(([px, py]) => c.point(px, py)), 0.3, (e) => (q.p = e)); sfx('blip'); }
         touch(0.6);
       }
       return c;
     },
     async graph(m) {
-      const w = 360, gx0 = 46, gy0 = 22, gw = w - gx0 - 22, gh = 168;
       const all = [...(m.plots ?? []).flatMap((p) => p.points), ...(m.dots ?? []).map((d) => [d.x, d.y])];
       const xr = m.x_range ?? [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))], yr = m.y_range ?? [Math.min(0, ...all.map((p) => p[1])), Math.max(...all.map((p) => p[1]))];
-      const sx = (v) => gx0 + ((v - xr[0]) / ((xr[1] - xr[0]) || 1)) * gw, sy = (v) => gy0 + gh - ((v - yr[0]) / ((yr[1] - yr[0]) || 1)) * gh;
-      const axes = handLine([gx0, gy0], [gx0, gy0 + gh], { jitter: 0.4, bow: 0.005 }).concat(handLine([gx0, gy0 + gh], [gx0 + gw, gy0 + gh], { jitter: 0.4, bow: 0.005 }));
+      const ticks = ([min, max]) => {
+        if (min === max) { min -= 1; max += 1; }
+        const step = (max - min) / 4;
+        const values = Array.from({ length: 5 }, (_, k) => min + k * step);
+        const digits = clamp(2 - Math.floor(Math.log10(Math.abs(step))), 0, 10);
+        const labels = values.map((v) => String(+v.toFixed(digits)));
+        return { min, step, labels: new Set(labels).size === 5 ? labels : values.map(String) };
+      };
+      const X = ticks(xr), Y = ticks(yr), width = (s) => textW(s, SMALL);
+      const gx0 = Math.ceil(Math.max(...Y.labels.map(width)) + 24), gy0 = 24, gh = 168;
+      const gw = Math.ceil(Math.max(280, 4 * (Math.max(...X.labels.map(width)) + 12)));
+      const w = Math.ceil(gx0 + gw + width(X.labels.at(-1)) / 2 + 16);
+      const sx = (v) => gx0 + ((v - X.min) / X.step) * gw / 4, sy = (v) => gy0 + gh - ((v - Y.min) / Y.step) * gh / 4;
+      const axes = [[gx0, gy0], [gx0, gy0 + gh], [gx0 + gw, gy0 + gh]];
       const plots = (m.plots ?? []).map((p) => ({ ...p, pts: handPath([...p.points].sort((a, b) => a[0] - b[0]).map(([a, v]) => [sx(a), sy(v)]), 0.5), p: 0 }));
-      const dots = (m.dots ?? []).map((d) => ({ ...d, pts: loop(sx(d.x) - 5, sy(d.y) - 5, 10, 10, { pad: 0, r: 5 }), p: 0 }));
-      const fmt = (v) => (Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v * 10) / 10));
+      const dots = graphDots(m).map((d) => ({ ...d, pts: loop(sx(d.x) - 5, sy(d.y) - 5, 10, 10, { pad: 0, r: 5 }), p: 0 }));
+      const occupied = dots.map((d) => [sx(d.x) - 7, sy(d.y) - 7, 14, 14]);
+      const ink = plots.flatMap((p) => p.pts);
+      for (const d of dots) {
+        if (!d.label) continue;
+        const px = sx(d.x), py = sy(d.y), label = ellipsize(d.label, gw - 16, SMALL), tw = width(label);
+        const spots = [[9, -18], [-tw - 9, -18], [9, 5], [-tw - 9, 5], [-tw / 2, -25], [-tw / 2, 10]];
+        const boxes = spots.map(([dx, dy]) => [clamp(px + dx, gx0, w - tw - 8), clamp(py + dy, 4, gy0 + gh - 15), tw, 14]);
+        const cost = (r) => occupied.reduce((sum, q) => sum + overlap(r, q), 0) + ink.filter(([x, y]) => inside(r, x, y)).length;
+        const best = boxes.reduce((a, r) => cost(r) < cost(a) ? r : a);
+        occupied.push(best); d.callout = { label, x: best[0], y: best[1] + 11 };
+      }
       const keys = plots.filter((p) => p.label).map((p) => [p.tone, p.label]);
       // Keys flow onto more rows rather than being left out.
       const kAt = []; { let kx = gx0, kr = 0; for (const [, words] of keys) { const kw = textW(words, SMALL) + 30; if (kx > gx0 && kx + kw - 16 > w - 10) { kr++; kx = gx0; } kAt.push([kx, kr]); kx += kw; } }
       const h = 26 + 250 + Math.max(0, (kAt.at(-1)?.[1] ?? 0) * 18);
       let ax = 0;
       const c = await card(m, w, h, function (b, l, t, x, y) {
-        const off = (pts) => pts.map(([px, py]) => [px + x, py + y]);
-        this.__off ??= { axes: off(axes), plots: plots.map((p) => off(p.pts)), dots: dots.map((d) => off(d.pts)) };
-        const O = this.__off;
-        pen(b, l, this, O.axes, ax, MID, { key: 'ax', w: 2.4 });
-        if (ax >= 1) {
-          b.font = `400 10px ${MONO}`; b.fillStyle = DIM;
-          for (let k = 0; k <= 4; k++) { const v = xr[0] + ((xr[1] - xr[0]) * k) / 4, v2 = yr[0] + ((yr[1] - yr[0]) * k) / 4; b.textAlign = 'center'; b.fillText(fmt(v), x + sx(v), y + gy0 + gh + 16); b.textAlign = 'right'; b.fillText(fmt(v2), x + gx0 - 8, y + sy(v2) + 3); }
-          b.textAlign = 'left';
+        b.save(); b.strokeStyle = DEEP; b.lineWidth = 1;
+        for (let k = 0; k <= 4; k++) {
+          const yy = y + gy0 + gh - gh * k / 4;
+          b.beginPath(); b.moveTo(x + gx0, yy); b.lineTo(x + gx0 + gw * ax, yy); b.stroke();
+          typed(b, X.labels[k], x + gx0 + gw * k / 4, y + gy0 + gh + 17, SMALL, DIM, ax, { anchor: 'middle' });
+          typed(b, Y.labels[k], x + gx0 - 10, yy + 4, SMALL, DIM, ax, { anchor: 'end' });
         }
-        plots.forEach((p, i) => pen(b, l, this, O.plots[i], p.p, tone(p.tone), { key: 'p' + i }));
-        dots.forEach((d, i) => { pen(b, l, this, O.dots[i], d.p, HOT, { key: 'd' + i, w: 2.6 }); if (d.p >= 1 && d.label) { const lab = ellipsize(d.label, w - 40, SMALL), lx = Math.min(x + sx(d.x) + 9, x + w - 12 - textW(lab, SMALL)); typed(b, lab, lx, y + sy(d.y) - 8, SMALL, TEXT, 1); } });
+        b.restore();
+        plots.forEach((p, i) => pen(b, l, this, placed(this, `p${i}`, p.pts, x, y), p.p, tone(p.tone), { key: 'p' + i, w: 2 }));
+        dots.forEach((d) => {
+          if (d.p <= 0) return;
+          const px = x + sx(d.x), py = y + sy(d.y);
+          dot(b, px, py, 6 * d.p, PANEL); dot(l, px, py, 4 * d.p, HOT);
+          if (d.p >= 1 && d.callout) typed(b, d.callout.label, x + d.callout.x, y + d.callout.y, SMALL, TEXT, 1, { rim: 3 });
+        });
         keys.forEach(([tn, words], i) => { const [kx, kr] = kAt[i], ky = y + gy0 + gh + 38 + kr * 18; b.fillStyle = tone(tn); b.beginPath(); b.arc(x + kx + 4, ky, 4, 0, Math.PI * 2); b.fill(); typed(b, words, x + kx + 14, ky + 4, SMALL, DIM, 1); });
       }, { title: m.title || 'graph' });
-      const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
-      await trace(axes.map(([px, py]) => [px + x, py + y]), 0.7, (e) => (ax = e));
-      for (const p of plots) await trace(p.pts.map(([px, py]) => [px + x, py + y]), 1.2, (e) => (p.p = e));
-      for (const d of dots) await trace(d.pts.map(([px, py]) => [px + x, py + y]), 0.3, (e) => (d.p = e));
+      await trace(axes.map(([px, py]) => c.point(px, py)), 0.7, (e) => (ax = e));
+      for (const p of plots) await trace(p.pts.map(([px, py]) => c.point(px, py)), 1.2, (e) => (p.p = e));
+      for (const d of dots) await trace(d.pts.map(([px, py]) => c.point(px, py)), 0.3, (e) => (d.p = e));
     },
     async legend(m) {
       // Keys flow onto more lines rather than past the edge.
       const maxW = 420, at0 = []; let cx = 18, row = 0, widest = 0;
       for (const k of m.keys) { const text = ellipsize(k.text, maxW - 54, SMALL), kw = textW(text, SMALL) + 32; if (cx > 18 && cx + kw > maxW - 4) { row++; cx = 18; } at0.push([cx, row, text]); cx += kw; widest = Math.max(widest, cx); }
       const w = Math.min(maxW, widest + 4), h = 18 + (row + 1) * 22;
-      await card(m, w, h, function (b, l, t, x, y, age) { m.keys.forEach((k, i) => { const [kx, r, text] = at0[i], ky = y + 20 + r * 22; b.fillStyle = tone(k.tone); b.beginPath(); b.arc(x + kx + 4, ky - 4, 4, 0, Math.PI * 2); b.fill(); typed(b, text, x + kx + 14, ky, SMALL, DIM, age / 0.4); }); }, { bar: false });
+      await card(m, w, h, function (b, l, t, x, y, age) { m.keys.forEach((k, i) => { const [kx, r, text] = at0[i], ky = y + 20 + r * 22; dot(b, x + kx + 4, ky - 4, 4, tone(k.tone)); typed(b, text, x + kx + 14, ky, SMALL, TEXT, age / 0.4); }); }, { bar: false });
     },
     async timeline(m) {
       const ev = m.events, w = clamp(ev.length * 82, 320, 620);
@@ -1055,32 +1086,39 @@
       const line = handLine([16, ty], [w - 16, ty], { jitter: 0.5, bow: 0.006 });
       let lp = 0; const shown = [];
       const c = await card(m, w, h, function (b, l, t, x, y) {
-        this.__line ??= line.map(([px, py]) => [px + x, py + y]);
-        pen(b, l, this, this.__line, lp, MID, { key: 'l', w: 2.6 });
+        b.fillStyle = BORDER; b.fill(surface(x + 16, y + ty - 1, (w - 32) * lp, 2));
         ev.forEach((e, i) => {
           const s = shown[i]; if (s == null) return; const a = t - s, up = i % 2 === 0, px = x + xs[i];
-          chip(b, px - 7, y + ty - 7, 14, 14, '', a, { color: this.color });
+          dot(b, px, y + ty, 7, PANEL); dot(b, px, y + ty, 4, this.color);
           // Centred on its dot, but never past the card's edges.
           const inCard = (str, font) => { const tw = textW(str, font); return clamp(px, x + 10 + tw / 2, x + w - 10 - tw / 2); };
           const inCol = (str) => { const tw = textW(str, SMALL); return clamp(px, x + cols[i][0] + tw / 2, x + cols[i][1] - tw / 2); };
-          const when = `800 15px ${DOTO}`, rows = words[i], n = rows.length;
+          const when = `700 15px ${MONO}`, rows = words[i], n = rows.length;
           typed(b, e.when, inCard(e.when, when), y + ty + (up ? -18 : 34), when, TEXT, a / 0.3, { anchor: 'middle' });
           rows.forEach((r, k) => typed(b, r, inCol(r), y + ty + (up ? -36 - (n - 1 - k) * 13 : 50 + k * 13), SMALL, DIM, (a - 0.1 - k * 0.1) / 0.4, { anchor: 'middle' }));
         });
       }, { title: m.title || 'timeline' });
-      const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
-      await trace(line.map(([px, py]) => [px + x, py + y]), 0.8, (e) => (lp = e));
-      for (let i = 0; i < ev.length; i++) { await tap(x + xs[i], y + ty); sfx('blip'); shown[i] = now(); touch(); await sleep(150); }
+      await trace(line.map(([px, py]) => c.point(px, py)), 0.8, (e) => (lp = e));
+      for (let i = 0; i < ev.length; i++) { await tap(...c.point(xs[i], ty)); sfx('blip'); shown[i] = now(); touch(); await sleep(150); }
     },
     molecule: (m) => drawMolecule(m),
     async model(m) {
       const w = 320, h = 26 + 236, view3d = R.ink3d?.create(m.parts, w - 24, 210);
+      const labels = new Map(m.parts.filter((p) => p.label).map((p) => [p.label, modelLabel(p.label)]));
       await card(m, w, h, function (b, l, t, x, y, age) {
         if (!view3d) { typed(b, '3D isn’t available here', x + w / 2, y + 100, SMALL, DIM, 1, { anchor: 'middle' }); return; }
         const u = clamp(age / 0.8, 0, 1), f = view3d.frame(reduced() ? 0 : t);
-        for (let i = 0; i < f.lv.length; i++) { const v = f.lv[i]; if (!v) continue; const gx = i % f.gw, gy = (i / f.gw) | 0; if ((B4[(gy % 4) * 4 + (gx % 4)] + 0.5) / 16 > u * 1.05) continue; b.fillStyle = LED[v]; b.fillRect(x + 12 + gx * 3, y + 6 + gy * 3, 3, 3); }
-        // Labels follow their parts as it turns; one that would land on another this frame waits its turn.
-        if (u >= 1) { const took = []; for (const lab of f.labels) { const lx = x + 12 + lab.x, ly = y + 6 + lab.y, r = [lx - 2, ly - 14, textW(lab.text, `600 10px ${MONO}`) + 10, 16]; if (took.some((q) => overlap(q, r) > 0)) continue; took.push(r); b.fillStyle = ACC; b.fillRect(lx - 1.5, ly - 1.5, 3, 3); typed(b, lab.text, lx + 6, ly - 4, `600 10px ${MONO}`, TEXT, 1, { rim: 3 }); } }
+        b.save(); b.globalAlpha *= u; b.drawImage(f.canvas, x + 12, y + 6, w - 24, 210); b.restore();
+        if (u < 1) return;
+        const taken = [];
+        for (const lab of f.labels) {
+          const px = 12 + lab.x, py = 6 + lab.y, label = labels.get(lab.text);
+          const box = labelBox(px, py, label, w, h - 26, taken);
+          if (!box) continue;
+          taken.push(box);
+          dot(b, x + px, y + py, 2, ACC);
+          label.rows.forEach((row, i) => typed(b, row, x + box[0] + label.w / 2, y + box[1] + 10 + i * 13, MODEL_FONT, TEXT, 1, { anchor: 'middle', rim: 3 }));
+        }
       }, { title: m.title || m.label || 'model', live: () => !!view3d && !reduced() });
       sfx('scan');
     },
@@ -1192,7 +1230,7 @@
   const ATOM_TONE = { O: 'coral', N: 'sky', S: 'amber', P: 'lilac', F: 'lime', Cl: 'lime', Br: 'coral', I: 'lilac' };
   async function drawMolecule(m) {
     const mol = m.mol, { pos, rings } = layoutMolecule(mol), w = 320, bw = w - 48, bh = 214;
-    const cap = m.label || m.text || '', CAPF = `800 16px ${DOTO}`, capRows = cap ? wrapRows(cap, w - 24, CAPF) : [];
+    const cap = m.label || m.text || '', CAPF = `700 16px ${MONO}`, capRows = cap ? wrapRows(cap, w - 24, CAPF) : [];
     const h = 26 + 270 + Math.max(0, capRows.length - 1) * 20;
     const bx = boxOf(pos), s = Math.min(bw / Math.max(bx[2], 1), bh / Math.max(bx[3], 1), 34);
     const P2 = pos.map(([x, y]) => [24 + (x - bx[0]) * s + (bw - bx[2] * s) / 2, 18 + (y - bx[1]) * s + (bh - bx[3] * s) / 2]);
@@ -1222,19 +1260,19 @@
     const ps = strokes.map(() => 0), born = [];
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       this.__s ??= strokes.map((q) => q.map(([px, py]) => [px + x, py + y]));
-      this.__s.forEach((q, i) => pen(b, l, this, q, ps[i], this.color, { key: 'b' + i, w: 2.6 }));
+      this.__s.forEach((q, i) => pen(b, l, this, q, ps[i], this.color, { key: 'b' + i, w: 1.9 }));
       labels.forEach((lab, i) => {
         if (!lab || born[i] == null) return;
         const [px, py] = [P2[i][0] + x, P2[i][1] + y], a = mol.atoms[i];
+        dot(b, px, py, 9, PANEL);
         typed(b, lab, px, py + 4, `700 13px ${MONO}`, tone(ATOM_TONE[a.el] || 'white'), (t - born[i]) / 0.25, { anchor: 'middle', rim: 4, land: false });
       });
       capRows.forEach((r, i) => typed(b, r, x + w / 2, y + 256 + i * 20, CAPF, TEXT, (age - 0.5 - i * 0.15) / 0.5, { anchor: 'middle' }));
     }, { title: 'molecule' });
-    const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
     // Bonds are short and close together: the pen hops straight to each one instead of gliding there.
     const fast = strokes.length > 18;
     for (const [i, q] of strokes.entries()) {
-      const pts = q.map(([px, py]) => [px + x, py + y]);
+      const pts = q.map(([px, py]) => c.point(px, py));
       penApi()?.set?.(pts[0][0], pts[0][1]);
       if (fast && i % 3) { ps[i] = 1; const b = bondOf[i]; if (b) for (const v of [b.a, b.b]) if (labels[v] && born[v] == null) born[v] = now(); touch(); continue; }
       await trace(pts, fast ? 0.12 : 0.2, (e) => (ps[i] = e));
@@ -1252,10 +1290,10 @@
   // How far a small stroke has got; all the way at once with reduced motion.
   const strokeAt = (age, dur) => (reduced() ? 1 : clamp(age / dur, 0, 1));
   const placed = (m, key, pts, ox, oy) => { const c = (m.__at ??= {})[key]; return c && c.x === ox && c.y === oy ? c.pts : (m.__at[key] = { x: ox, y: oy, pts: pts.map(([px, py]) => [px + ox, py + oy]) }).pts; };
-  const TH = `600 10px ${MONO}`, TD = `400 12px ${MONO}`, TD1 = `600 12px ${MONO}`;
+  const TH = `600 11px ${MONO}`, TD = `400 12px ${MONO}`, TD1 = `600 12px ${MONO}`;
   const tickPts = () => handPath([[0, 6], [4, 10], [12, 0]], 0.3), crossPts = () => [handLine([1, 0], [11, 10], { jitter: 0.3 }), handLine([11, 0], [1, 10], { jitter: 0.3 })];
   async function drawTable(m) {
-    const cols = m.columns, n = cols.length, PX = 10, LH = 16, EDGE_X = 8;
+    const cols = m.columns, n = cols.length, PX = 12, LH = 17, EDGE_X = 10;
     const font = (ci) => (ci === 0 ? TD1 : TD), yn = (v) => { const k = String(v).trim().toLowerCase(); return k === 'yes' ? 1 : k === 'no' ? -1 : 0; };
     // Each column as wide as its longest cell; when that's wider than the card may be, the widest give way and wrap.
     const natural = cols.map((h, ci) => Math.ceil(Math.max(28, textW(h.toUpperCase(), TH), ...m.rows.map((r) => (yn(r[ci]) ? 14 : textW(r[ci], font(ci)))))));
@@ -1268,17 +1306,17 @@
       const heads = cols.map((h, ci) => wrapRows(h.toUpperCase(), ws[ci], TH)), headH = Math.max(...heads.map((r) => r.length)) * 13 + 14;
       const rows = m.rows.map((r) => r.map((v, ci) => (yn(v) ? { yn: yn(v), rows: [''] } : { rows: wrapRows(v, ws[ci], font(ci)) })));
       const rowH = rows.map((r) => Math.max(...r.map((cell) => cell.rows.length)) * LH + 12);
-      return { w: cx - PX + EDGE_X, xs, heads, headH, rows, rowH, h: 26 + 6 + headH + rowH.reduce((a, v) => a + v, 0) + 8, deep: Math.max(...rows.flat().map((cell) => cell.rows.length)) };
+      return { w: Math.max(200, cx - PX + EDGE_X), xs, heads, headH, rows, rowH, h: 26 + 6 + headH + rowH.reduce((a, v) => a + v, 0) + 8, deep: Math.max(...rows.flat().map((cell) => cell.rows.length)) };
     };
-    let L = lay(460);
-    for (const wide of [600, 760]) if (L.h > maxCardH() || L.deep > 3) L = lay(Math.min(wide, scr()[2] - scr()[0] - 40));
+    let L = lay(Math.min(500, cardWidth(m)));
+    for (const wide of [600, 760]) if (L.h > maxCardH() || L.deep > 3) L = lay(Math.min(wide, cardWidth(m)));
     const { w, xs, heads, headH, rows, rowH, h } = L;
     const glyphs = rows.map((r) => r.map((cell) => (cell.yn > 0 ? [tickPts()] : cell.yn < 0 ? crossPts() : null)));
     await card(m, w, h, function (b, l, t, x, y, age) {
       let yy = y + 6;
+      b.fillStyle = rgba(ACC, 0.06); b.fill(surface(x + EDGE_X, yy, w - 2 * EDGE_X, headH));
       heads.forEach((r, ci) => r.forEach((line, k) => typed(b, line, x + xs[ci], yy + 15 + k * 13, TH, DIM, age / 0.3)));
       yy += headH;
-      b.fillStyle = MID; b.fillRect(x + EDGE_X, yy - 1, w - 2 * EDGE_X, 1);
       rows.forEach((cells, ri) => {
         const a = age - 0.2 - ri * 0.09;
         if (a > 0) cells.forEach((cell, ci) => {
@@ -1295,29 +1333,28 @@
   // Whole numbers with thousands separators, a couple of decimals for small ones, M and B for the very big.
   const fmtValue = (v) => (Math.abs(v) >= 1e9 ? `${+(v / 1e9).toFixed(2)}B` : Math.abs(v) >= 1e6 ? `${+(v / 1e6).toFixed(2)}M` : v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 1 }));
   async function drawBars(m) {
-    const bars = m.bars, unit = m.unit ? ` ${m.unit}` : '', top = Math.max(...bars.map((q) => q.value)) || 1, LH = 15, BH = 12;
+    const bars = m.bars, unit = m.unit ? ` ${m.unit}` : '', top = Math.max(...bars.map((q) => q.value)) || 1, LH = 16, BH = 9;
     // Names on the left (wrapped, never cut), the bar, then its value: the words sit on the card, not on the colour.
     const vals = bars.map((q) => `${fmtValue(q.value)}${unit}`), valW = Math.ceil(Math.max(...vals.map((v) => textW(v, TD1))));
     const labW = Math.min(150, Math.ceil(Math.max(...bars.map((q) => textW(q.label, TD))))), names = bars.map((q) => wrapRows(q.label, labW, TD));
     const w = clamp(16 + labW + 12 + 150 + 8 + valW + 16, 300, 460), x0 = 16 + labW + 12, track = w - x0 - 8 - valW - 16;
-    const rowH = names.map((r) => Math.max(26, r.length * LH + 10)), tops = []; let yy = 12; for (const rh of rowH) { tops.push(yy); yy += rh; }
+    const rowH = names.map((r) => Math.max(32, r.length * LH + 12)), tops = []; let yy = 12; for (const rh of rowH) { tops.push(yy); yy += rh; }
     const h = 26 + yy + 12, axis = handLine([x0 - 1, 8], [x0 - 1, yy + 4], { jitter: 0.3, bow: 0.004 });
     let ax = 0;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
-      pen(b, l, this, placed(this, 'ax', axis, x, y), ax, MID, { key: 'ax', w: 2.2 });
+      b.fillStyle = BORDER; b.fill(surface(x + x0 - 6, y + 8, 1, (yy - 4) * ax));
       bars.forEach((q, i) => {
         const a = age - 0.25 - i * 0.08, mid = y + tops[i] + rowH[i] / 2;
         names[i].forEach((r, k) => typed(b, r, x + 16 + labW, mid + 4 - ((names[i].length - 1) * LH) / 2 + k * LH, TD, TEXT, (age - i * 0.05) / 0.3, { anchor: 'end' }));
         if (a <= 0) return;
         const u = reduced() ? 1 : ease(clamp(a / 0.5, 0, 1)), full = Math.max(2, (q.value / top) * track), bw = Math.max(2, full * u), col = tone(q.tone);
         if (u < 1) touch(0.1);
-        b.fillStyle = col; b.fillRect(x + x0, mid - BH / 2, bw, BH);
-        b.fillStyle = 'rgba(255,255,255,0.45)'; b.fillRect(x + x0, mid - BH / 2, bw, 1.5); b.fillStyle = 'rgba(3,39,34,0.3)'; b.fillRect(x + x0, mid + BH / 2 - 1.5, bw, 1.5);
-        if (u >= 1) typed(b, vals[i], x + x0 + full + 8, mid + 4, TD1, TEXT, (a - 0.5) / 0.25);
+        b.fillStyle = rgba(ACC, 0.08); b.fill(surface(x + x0, mid - BH / 2, track, BH));
+        if (q.value > 0) { b.fillStyle = col; b.fill(surface(x + x0, mid - BH / 2, bw, BH)); }
+        if (u >= 1) typed(b, vals[i], x + w - 16, mid + 4, TD1, TEXT, (a - 0.5) / 0.25, { anchor: 'end' });
       });
     }, { title: m.title || 'bars' });
-    const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
-    await trace(axis.map(([px, py]) => [px + x, py + y]), 0.4, (e) => (ax = e));
+    await trace(axis.map(([px, py]) => c.point(px, py)), 0.4, (e) => (ax = e));
     sfx('blip'); touch(1 + bars.length * 0.08);
   }
 
@@ -1336,13 +1373,14 @@
       const rows = wrapRows(n.text, wrapW, NODEF), tw = Math.max(...rows.map((q) => textW(q, NODEF)));
       box.set(id, { id, n, rows, layer: r, w: Math.max(56, Math.ceil(tw) + (n.shape === 'diamond' ? 44 : 24)), h: rows.length * 15 + 15 });
     }));
-    const main = (q) => (right ? q.w : q.h), cross = (q) => (right ? q.h : q.w), GAP = right ? 14 : 22;
+    const main = (q) => (right ? q.w : q.h), cross = (q) => (right ? q.h : q.w), GAP = right ? 20 : 26;
     // Each link as the chain of things it passes, first layer to last; a link that closes a loop runs the other way.
     const chains = m.links.map((l, k) => { const up = back.includes(k); return { k, l, up, ids: [up ? l.to : l.from, ...(via[k] ?? []), up ? l.from : l.to], words: l.label ? wrapRows(l.label, 104, SMALL) : null }; })
       .filter((q) => q.ids.every((id) => box.has(id)) && q.l.from !== q.l.to);
     const segs = chains.flatMap((q) => q.ids.slice(1).map((id, j) => [q.ids[j], id]));
     // Room between two layers: more where a link's words sit there (beside its start).
-    const gaps = layers.map(() => (right ? 46 : 38));
+    const single = layers.every((ids) => ids.length === 1);
+    const gaps = layers.map(() => (right ? 46 : single ? 26 : 38));
     for (const q of chains) { if (!q.words) continue; const g = q.up ? rank.get(q.ids.at(-1)) - 1 : rank.get(q.ids[0]); gaps[g] = Math.max(gaps[g], right ? Math.max(...q.words.map((r) => textW(r, SMALL))) + 30 : q.words.length * 13 + 30); }
     const at = [], thick = layers.map((ids) => Math.max(...ids.map((id) => main(box.get(id)))));
     let u = 14; layers.forEach((_, r) => { at.push(u); u += thick[r] + (r < layers.length - 1 ? gaps[r] : 0); });
@@ -1370,7 +1408,7 @@
     const spot = new Map();
     for (const side of [0, 1]) for (const q of box.values()) {
       const mine = segs.map((sg, i) => [sg, i]).filter(([sg]) => sg[side] === q.id).sort((a, b) => mid.get(a[0][1 - side]) - mid.get(b[0][1 - side]));
-      const span = Math.min(cross(q) * 0.6, (mine.length - 1) * 16);
+      const span = Math.min(Math.max(0, cross(q) - 22), (mine.length - 1) * 18);
       mine.forEach(([, i], j) => { const off = mine.length > 1 ? -span / 2 + (span * j) / (mine.length - 1) : 0, cx = q.x + q.w / 2, cy = q.y + q.h / 2, e = q.lane ? 0 : 3;
         spot.set(`${i}.${side}`, right ? [side ? q.x - e : q.x + q.w + e, cy + (q.lane ? 0 : off)] : [cx + (q.lane ? 0 : off), side ? q.y - e : q.y + q.h + e]); });
     }
@@ -1385,7 +1423,7 @@
         pts.push(...piece);
       }
       if (q.up) pts.reverse();
-      pts = handPath(pts, 0.5);
+      pts = dense(pts, 2);
       const end = pts[pts.length - 1], prev = pts[Math.max(0, pts.length - 6)], ang = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
       const head = handLine([end[0] + Math.cos(ang + 2.6) * 9, end[1] + Math.sin(ang + 2.6) * 9], end, { jitter: 0.3 }).concat(handLine(end, [end[0] + Math.cos(ang - 2.6) * 9, end[1] + Math.sin(ang - 2.6) * 9], { jitter: 0.3 }));
       return { pts, head, run, words: q.words, flow: !!q.l.flow || !!m.animate, from: q.l.from, to: q.l.to, len: len(pts) };
@@ -1397,9 +1435,9 @@
       if (!q.words) continue;
       const lw = Math.max(...q.words.map((r) => textW(r, SMALL))), lh = q.words.length * 13;
       let best = null;
-      for (const k of [7, 4, 10]) for (const side of [1, -1]) {
+      for (const k of [7, 4, 10, 12, 2]) for (const side of [1, -1]) {
         const [px, py] = q.run[k], r = right ? [px - lw / 2, side > 0 ? py - 8 - lh : py + 8, lw, lh] : [side > 0 ? px + 9 : px - 9 - lw, py - lh / 2, lw, lh], g = grow(r, 3);
-        const cost = (r[0] < 4 ? 500 : 0) + (r[1] < 4 ? 500 : 0) + nodes.filter((nd) => overlap(g, [nd.x, nd.y, nd.w, nd.h]) > 0).length * 400 + put.filter((o) => overlap(g, o) > 0).length * 400 + ink.filter(([ix, iy]) => inside(g, ix, iy)).length;
+        const cost = put.filter((o) => overlap(g, o) > 0).length * 800 + (r[0] < 4 ? 500 : 0) + (r[1] < 4 ? 500 : 0) + nodes.filter((nd) => overlap(g, [nd.x, nd.y, nd.w, nd.h]) > 0).length * 400 + ink.filter(([ix, iy]) => inside(g, ix, iy)).length;
         if (!best || cost < best.cost) best = { cost, r };
       }
       put.push(best.r);
@@ -1415,18 +1453,21 @@
     let path;
     // A decision: pointed at both ends. A start or an end: rounder. A step: a plain box.
     if (nd.n.shape === 'diamond') { path = new Path2D(); [[x + 11, y], [x + w - 11, y], [x + w, y + h / 2], [x + w - 11, y + h], [x + 11, y + h], [x, y + h / 2]].forEach((q, i) => (i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]))); path.closePath(); }
-    else if (nd.n.shape === 'round') { path = new Path2D(); roundRect(x, y, w, h, Math.min(h / 2, 15)).forEach((q, i) => (i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]))); path.closePath(); }
-    else path = steppedPath(x, y, w, h, P);
+    else path = surface(x, y, w, h, nd.n.shape === 'round' ? h / 2 : 12);
     b.save(); b.globalAlpha *= u;
-    b.fillStyle = rgba(ACC, 0.07); b.fill(path); b.strokeStyle = tone(nd.n.tone); b.lineWidth = 1.5; b.stroke(path);
+    b.fillStyle = rgba(tone(nd.n.tone), 0.08); b.fill(path); b.strokeStyle = tone(nd.n.tone); b.lineWidth = 1; b.stroke(path);
     b.restore();
     nd.rows.forEach((r, k) => typed(b, r, x + w / 2, y + 19 + k * 15, NODEF, TEXT, (age - 0.05) / 0.25, { anchor: 'middle' }));
   }
+  function fitFlow(m) {
+    const maxW = Math.min(cardWidth(m), 860), maxH = maxCardH() - 26, first = m.dir === 'right';
+    // A vertical chain can use the column for text instead of wrapping every few words.
+    const vertical = m.lay.layers.every((ids) => ids.length === 1) ? 196 : 124;
+    const tries = [[first, first ? 124 : vertical], [!first, first ? vertical : 124], [first, 92], [!first, 92]].map(([r, ww]) => layoutFlow(m, r, ww));
+    return tries.find((q) => q.W <= maxW && q.H <= maxH) ?? tries.find((q) => q.W <= maxW) ?? tries.reduce((a, q) => (q.W < a.W ? q : a));
+  }
   async function drawFlow(m) {
-    const S = scr(), maxW = Math.min(S[2] - S[0] - 48, 860), maxH = maxCardH() - 26, first = m.dir === 'right';
-    // The way it was asked for; turned the other way, or with narrower nodes, when that fits the screen and this doesn't.
-    const tries = [[first, 124], [!first, 124], [first, 92], [!first, 92]].map(([r, ww]) => layoutFlow(m, r, ww));
-    const L = tries.find((q) => q.W <= maxW && q.H <= maxH) ?? tries.find((q) => q.W <= maxW) ?? tries.reduce((a, q) => (q.W < a.W ? q : a));
+    const L = fitFlow(m);
     const w = Math.max(220, L.W), h = 26 + L.H, ox = Math.round((w - L.W) / 2);
     const shown = new Map(), ps = L.links.map(() => 0), hs = L.links.map(() => 0), born = [], moving = L.links.some((q) => q.flow);
     const c = await card(m, w, h, function (b, l, t, x, y) {
@@ -1435,19 +1476,18 @@
         if (hs[i]) pen(b, l, this, placed(this, `h${i}`, q.head, x + ox, y), hs[i], MID, { key: `h${i}`, w: 2.4 });
         if (born[i] == null) return;
         if (q.label) q.label.rows.forEach((r, k) => typed(b, r, x + ox + q.label.x, y + q.label.y + k * 13, SMALL, DIM, (t - born[i]) / 0.3));
-        // What flows along it: bright squares running from its start to its end (still, with reduced motion).
-        if (q.flow) { const gap = q.len / Math.max(1, Math.round(q.len / 46)), d0 = reduced() ? gap / 2 : (t * 60) % gap; l.fillStyle = HOT; for (let d = d0; d < q.len; d += gap) { const [px, py] = at(q.pts, d / q.len); l.fillRect(Math.round(x + ox + px) - 2, Math.round(y + py) - 2, 4, 4); } }
+        // What flows along it: bright points running from its start to its end (still, with reduced motion).
+        if (q.flow) { const gap = q.len / Math.max(1, Math.round(q.len / 46)), d0 = reduced() ? gap / 2 : (t * 60) % gap; l.fillStyle = HOT; for (let d = d0; d < q.len; d += gap) { const [px, py] = at(q.pts, d / q.len); dot(l, x + ox + px, y + py, 2, HOT); } }
       });
       for (const nd of L.nodes) { const s0 = shown.get(nd.id); if (s0 != null) flowNode(b, nd, x + ox, y, t - s0); }
     }, { title: m.title || 'flow', live: () => moving && !reduced() && born.some((v) => v != null) });
-    const [x, y] = [markBox(c)[0] + 4 + ox, markBox(c)[1] + 4 + 26];
     const show = (id) => { if (!shown.has(id)) { shown.set(id, now()); touch(0.5); } };
     for (const nd of L.nodes) if (nd.layer === 0) show(nd.id);
     // Each link in the order given, its nodes arriving as it reaches them; a big diagram draws every other one at once.
     const fast = L.links.length > 8;
     for (const [i, q] of L.links.entries()) {
       show(q.from);
-      const pts = q.pts.map(([px, py]) => [px + x, py + y]);
+      const pts = q.pts.map(([px, py]) => c.point(px + ox, py));
       if (fast && i % 2) ps[i] = 1;
       else { penApi()?.set?.(pts[0][0], pts[0][1]); await trace(pts, fast ? 0.14 : clamp(q.len / 600, 0.2, 0.5), (e) => (ps[i] = e)); sfx('blip'); }
       hs[i] = 1; born[i] = now(); show(q.to);
@@ -1541,7 +1581,7 @@
     c.restore();
   }
   async function drawMath(m) {
-    const FS = 17, GUT = 26, PADR = 20, NLH = 14, NUMF = `500 10px ${MONO}`;
+    const FS = 18, GUT = 30, PADR = 20, NLH = 14, NUMF = `500 10px ${MONO}`;
     // Every step at full size; the card as wide as the widest (300 to 560), and a step wider than that is set smaller to fit.
     const raw = m.steps.map((st) => texBox(st.tree, FS)), w = clamp(Math.ceil(Math.max(...raw.map((q) => q.w))) + GUT + 20 + PADR, 300, 560), room = w - GUT - 20 - PADR;
     // A step too wide for the card: a little smaller first (down to 13 px), then carried on to more lines, breaking
@@ -1573,7 +1613,8 @@
       steps.forEach((st, i) => {
         if (st.lines[0].rev <= 0) return;
         const x0 = x + GUT + 20;
-        typed(b, String(i + 1), x + GUT, y + st.lines[0].y, NUMF, DIM, 1, { anchor: 'end' });
+        dot(b, x + GUT - 6, y + st.lines[0].y - 4, 11, DEEP);
+        typed(b, String(i + 1), x + GUT - 6, y + st.lines[0].y, NUMF, TEXT, 1, { anchor: 'middle' });
         // Written out from the left, as the cursor passes.
         for (const ln of st.lines) {
           if (ln.rev <= 0) continue;
@@ -1584,13 +1625,12 @@
         if (born[i] != null) st.note.forEach((r, k) => typed(b, r, x0, y + st.noteY + k * NLH, SMALL, DIM, (t - born[i] - k * 0.1) / 0.35));
       });
     }, { title: m.title || 'math' });
-    const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26];
     // One step at a time, a breath between them, so each can be followed.
     for (const [i, st] of steps.entries()) {
       for (const ln of st.lines) {
-        const x0 = x + GUT + 20 + ln.dx, yb = y + ln.y - c.sy;
-        await fly(x0, yb);
-        await trace([[x0, yb], [x0 + ln.q.w, yb]], clamp(ln.q.w / 420, 0.3, 0.8), (e) => (ln.rev = e));
+        const x0 = GUT + 20 + ln.dx, start = c.point(x0, ln.y);
+        await fly(...start);
+        await trace([start, c.point(x0 + ln.q.w, ln.y)], clamp(ln.q.w / 420, 0.3, 0.8), (e) => (ln.rev = e));
         ln.rev = 1;
       }
       born[i] = now(); sfx('blip'); touch(0.6);
@@ -1668,11 +1708,11 @@
       for (const v of vs) {
         const s0 = seen.get(v.id); if (s0 == null) continue;
         const p = pt.get(v.id), n = names.get(v.id);
-        l.fillStyle = HOT; l.fillRect(Math.round(x + p[0]) - 2, Math.round(y + p[1]) - 2, 4, 4);
+        dot(l, x + p[0], y + p[1], 3, HOT);
         typed(b, v.id, x + n[0], y + n[1] + 4, LAB, TEXT, (t - s0) / 0.2, { anchor: 'middle', rim: 3, land: false });
       }
     }, { title: m.title || 'figure' });
-    const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4 + 26], on = (pts) => pts.map(([px, py]) => [px + x, py + y]);
+    const on = (pts) => pts.map(([px, py]) => c.point(px, py));
     const see = (id) => { if (!seen.has(id)) { seen.set(id, now()); touch(0.4); } };
     for (const q of lines) { see(q.from); await trace(on(q.pts), clamp(len(q.pts) / 500, 0.25, 0.6), (e) => (q.p = e)); q.done = now(); see(q.to); }
     for (const q of rings) { see(q.at); await trace(on(q.pts), 0.7, (e) => (q.p = e)); q.done = now(); }
@@ -1716,12 +1756,12 @@
       // country filled over it, which leaves the half of the line that lies in the sea. Then the borders, thin and dark.
       const paths = world.countries.map(([, rings]) => pathOf(rings));
       lc.scale(dpr, dpr); lc.lineJoin = 'round';
-      lc.strokeStyle = MID; lc.lineWidth = 3; for (const p of paths) lc.stroke(p);
-      lc.fillStyle = mixHex(DEEP, LED[0], 0.3); for (const p of paths) lc.fill(p, 'evenodd');
-      lc.strokeStyle = rgba(LED[0], 1); lc.lineWidth = 1; for (const p of paths) lc.stroke(p);
+      lc.strokeStyle = BORDER; lc.lineWidth = 2; for (const p of paths) lc.stroke(p);
+      lc.fillStyle = mixHex(DEEP, PANEL, 0.3); for (const p of paths) lc.fill(p, 'evenodd');
+      lc.strokeStyle = rgba(PANEL, 1); lc.lineWidth = 1; for (const p of paths) lc.stroke(p);
     }
     const pins = (m.pins ?? []).map((p) => ({ ...p, at: proj(p.lon, p.lat, near(p.lon)) })), byName = new Map(pins.map((p) => [p.name, p]));
-    const shaded = world ? (m.shade ?? []).filter((q) => world.countries[q.i]).map((q) => ({ ...q, path: pathOf(world.countries[q.i][1]), edge: tone(q.tone), fill: mixHex(tone(q.tone), LED[0], 0.62), c: proj(q.at[0], q.at[1], near(q.at[0])) })) : [];
+    const shaded = world ? (m.shade ?? []).filter((q) => world.countries[q.i]).map((q) => ({ ...q, path: pathOf(world.countries[q.i][1]), edge: tone(q.tone), fill: mixHex(tone(q.tone), PANEL, 0.62), c: proj(q.at[0], q.at[1], near(q.at[0])) })) : [];
     const routes = (m.routes ?? []).filter((q) => byName.has(q.from) && byName.has(q.to)).map((q) => {
       // A gentle arc between its pins, bowed towards the top of the map.
       const a = byName.get(q.from).at, b = byName.get(q.to).at, d = dist(a, b), n = [-(b[1] - a[1]) / (d || 1), (b[0] - a[0]) / (d || 1)], up = n[1] > 0 ? -1 : 1, c = [(a[0] + b[0]) / 2 + n[0] * d * 0.18 * up, (a[1] + b[1]) / 2 + n[1] * d * 0.18 * up];
@@ -1743,7 +1783,7 @@
       if (!land) { typed(b, 'maps aren’t available here', x + w / 2, y + Y0 + mh / 2, SMALL, DIM, 1, { anchor: 'middle' }); return; }
       const u = reduced() ? 1 : clamp(age / 0.5, 0, 1);
       if (u < 1) touch(0.1);
-      for (const cx of [b, l]) { cx.save(); cx.beginPath(); cx.rect(mx, my, mw, mh); cx.clip(); }
+      for (const cx of [b, l]) { cx.save(); cx.clip(surface(mx, my, mw, mh)); }
       b.save(); b.globalAlpha *= u; b.drawImage(land, mx, my, mw, mh); b.restore();
       for (const q of shaded) {
         if (q.born == null) continue;
@@ -1756,18 +1796,18 @@
       for (const p of pins) {
         if (p.born == null) continue;
         const px = Math.round(mx + p.at[0]), py = Math.round(my + p.at[1]);
-        b.fillStyle = INKDARK; b.fillRect(px - 5, py - 5, 10, 10); l.fillStyle = HOT; l.fillRect(px - 3, py - 3, 6, 6);
+        dot(b, px, py, 5, PANEL); dot(l, px, py, 3, HOT);
         typed(b, p.name, mx + p.name_[0], my + p.name_[1] + 11, NAMEF, TEXT, (t - p.born) / 0.25, { rim: 3 });
       }
       b.restore(); l.restore();
-      b.strokeStyle = DEEP; b.lineWidth = 1; b.strokeRect(mx + 0.5, my + 0.5, mw - 1, mh - 1);
+      b.strokeStyle = DEEP; b.lineWidth = 1; b.stroke(surface(mx + 0.5, my + 0.5, mw - 1, mh - 1));
     }, { title: m.title || 'map' });
     if (!land) return;
-    const [x, y] = [markBox(c)[0] + 4 + X0, markBox(c)[1] + 4 + 26 + Y0], inMap = (p) => p[0] >= 0 && p[0] <= mw && p[1] >= 0 && p[1] <= mh;
+    const inMap = (p) => p[0] >= 0 && p[0] <= mw && p[1] >= 0 && p[1] <= mh;
     sfx('scan'); await sleep(350);
-    for (const q of shaded) { if (inMap(q.c)) await tap(x + q.c[0], y + q.c[1]); q.born = now(); touch(0.5); await sleep(120); }
-    for (const p of pins) { if (inMap(p.at)) await tap(x + p.at[0], y + p.at[1]); p.born = now(); sfx('blip'); touch(0.4); await sleep(90); }
-    for (const q of routes) await trace(q.pts.map(([px, py]) => [px + x, py + y]), clamp(len(q.pts) / 500, 0.3, 0.9), (e) => (q.p = e));
+    for (const q of shaded) { if (inMap(q.c)) await tap(...c.point(X0 + q.c[0], Y0 + q.c[1])); q.born = now(); touch(0.5); await sleep(120); }
+    for (const p of pins) { if (inMap(p.at)) await tap(...c.point(X0 + p.at[0], Y0 + p.at[1])); p.born = now(); sfx('blip'); touch(0.4); await sleep(90); }
+    for (const q of routes) await trace(q.pts.map(([px, py]) => c.point(px + X0, py + Y0)), clamp(len(q.pts) / 500, 0.3, 0.9), (e) => (q.p = e));
     touch(1);
   }
 
@@ -1787,9 +1827,9 @@
       return { w, pages, sum: qs.map((q) => wrapRows(q.text, w - 2 * PAD - 26, TD, 2)), h: 26 + Math.max(...pages.map((pg) => pg.h)) };
     };
     let L = lay(360);
-    if (L.h > maxCardH()) L = lay(460);
+    if (L.h > maxCardH()) L = lay(Math.min(460, cardWidth(m)));
     // Sized for the questions; the score page lists every question, so it grows the card (and scrolls past the screen).
-    const { w, pages, sum } = L, hQ = L.h, SCOREF = `800 30px ${DOTO}`, all = qs.map((_, i) => i), picks = [], marks = new Map();
+    const { w, pages, sum } = L, hQ = L.h, SCOREF = `700 30px ${MONO}`, all = qs.map((_, i) => i), picks = [], marks = new Map();
     const S = { order: all, i: 0, done: false, at: now(), answered: 0, down: 0, downId: '', btns: [], tops: [] };
     let h = hQ;
     const glyph = (key, ok) => (marks.has(key) ? marks.get(key) : marks.set(key, ok ? [tickPts()] : crossPts()).get(key));
@@ -1832,11 +1872,11 @@
       pg.text.forEach((r, k) => typed(b, r, x + PAD, y + 36 + k * 18, QF, TEXT, (a - k * 0.15) / 0.4));
       pg.opts.forEach((rows, k) => {
         const oy = y + pg.tops[k], oh = rows.length * 16 + 14, r = [x + PAD, oy, w - 2 * PAD, oh], right = k === q.right, mine = picked === k, hot = !answered && this.hoverId === `o${k}`;
-        const shown = answered && (right || mine), path = steppedPath(r[0], r[1], r[2], r[3], P);
+        const shown = answered && (right || mine), path = surface(r[0], r[1], r[2], r[3]);
         b.save();
         if (answered && !shown) b.globalAlpha *= 0.6;
-        b.fillStyle = rgba(ACC, hot ? 0.16 : 0.07); b.fill(path);
-        b.strokeStyle = shown ? tone(right ? 'lime' : 'coral') : hot ? ACC : MID; b.lineWidth = shown ? 2 : 1.5; b.stroke(path);
+        b.fillStyle = rgba(shown ? tone(right ? 'lime' : 'coral') : ACC, shown || hot ? 0.13 : 0.04); b.fill(path);
+        b.strokeStyle = shown ? tone(right ? 'lime' : 'coral') : hot ? ACC : BORDER; b.lineWidth = 1; b.stroke(path);
         if (!shown) typed(b, 'ABCD'[k], r[0] + 17, oy + oh / 2 + 4, `700 11px ${MONO}`, DIM, 1, { anchor: 'middle' });
         rows.forEach((row, j) => typed(b, row, r[0] + OPX, oy + 19 + j * 16, TD, TEXT, (a - 0.2 - k * 0.08) / 0.3));
         b.restore();
@@ -1882,16 +1922,16 @@
 
   // ---------------------------------------------------------------- the welcome tour: job tickets and a goal medal
   async function drawTicket(m) {
-    const w = 270, TF = `800 18px ${DOTO}`, titles = wrapRows(m.title, w - 36 - (m.n != null ? 34 : 0), TF), off = (titles.length - 1) * 22;
+    const w = 270, TF = `700 18px ${MONO}`, titles = wrapRows(m.title, w - 36 - (m.n != null ? 34 : 0), TF), off = (titles.length - 1) * 22;
     const rows = m.text ? wrapRows(m.text, w - 40, `400 12px ${MONO}`) : [], btn = m.action ? 36 : 0, h = 64 + off + rows.length * 17 + btn + 14;
     const k = 1.05, btnText = ellipsize(m.label || 'Try it', w - 80, CHIP(k)), realBw = Math.round(textW(btnText, CHIP(k)) + 34);
     let hover = false, down = 0, br = null;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       // a ticket: notches on both sides, a dashed tear line, a big number
-      b.fillStyle = 'rgba(3,14,16,1)'; for (const sx of [x - 1, x + w - 9]) b.fillRect(sx, y + 36 + off, 10, 10);
+      for (const sx of [x, x + w]) dot(b, sx, y + 41 + off, 7, DEEP);
       b.fillStyle = DEEP; for (let dx = x + 14; dx < x + w - 14; dx += 8) b.fillRect(dx, y + 41 + off, 4, 1);
       titles.forEach((r, i) => typed(b, r, x + 18, y + 26 + i * 22, TF, TEXT, (age - i * 0.2) / 0.4));
-      if (m.n != null) typed(b, String(m.n).padStart(2, '0'), x + w - 18, y + 26, `800 18px ${DOTO}`, MID, 1, { anchor: 'end' });
+      if (m.n != null) typed(b, String(m.n).padStart(2, '0'), x + w - 18, y + 26, `700 18px ${MONO}`, MID, 1, { anchor: 'end' });
       wrapped(b, rows, x + 18, y + 64 + off, 17, `400 12px ${MONO}`, DIM, (age - 0.2) / 0.8);
       if (m.action) { br = [x + 18, y + h - btn - 10, realBw, 30]; chip(b, br[0], br[1], br[2], br[3], btnText, age - 0.5, { k, color: this.color, hover, down: now() - down < 0.15 }); }
     }, { bar: false, edge: true });
@@ -1906,19 +1946,20 @@
     const goff = (goal.length - 1) * 14, h = 250 + goff + Math.max(0, rows.length - 3) * 17;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       const cx = x + w / 2, cy = y + 86;
+      dot(b, cx, cy, 59, rgba(tone('amber'), 0.08));
       // ribbon
       b.fillStyle = DEEP; b.beginPath(); b.moveTo(cx - 34, y + 6); b.lineTo(cx - 8, y + 40); b.lineTo(cx - 20, y + 44); b.closePath(); b.fill(); b.beginPath(); b.moveTo(cx + 34, y + 6); b.lineTo(cx + 8, y + 40); b.lineTo(cx + 20, y + 44); b.closePath(); b.fill();
       this.__r ??= ring.map(([px, py]) => [px + cx - 60, py + cy - 60]); this.__st ??= star.map(([px, py]) => [px + cx, py + cy]);
       pen(b, l, this, this.__r, rp, tone('amber'), { key: 'r' }); pen(b, l, this, this.__st, sp, tone('amber'), { key: 's', w: 3 });
       goal.forEach((r, i) => typed(b, r, cx, y + 168 + i * 14, `600 10px ${MONO}`, DIM, (age - 0.6) / 0.4, { anchor: 'middle' }));
       wrapped(b, rows, x + 20, y + 190 + goff, 17, `600 12px ${MONO}`, TEXT, (age - 0.8) / 0.8);
-      if (sp >= 1 && !reduced()) { const g = (Math.sin(t * 2) + 1) / 2; l.fillStyle = rgba(tone('amber'), 0.25 * g); l.fillRect(cx - 2, cy - 48, 4, 4); }
-    }, { bar: false, edge: true, live: () => sp >= 1 });
+      if (sp >= 1 && !reduced()) { const g = (Math.sin(t * 2) + 1) / 2; dot(l, cx, cy - 46, 2, rgba(tone('amber'), 0.25 * g)); }
+    }, { bar: false, edge: true, live: () => sp >= 1 && !reduced() });
     c.color = tone('amber');
-    const [x, y] = [markBox(c)[0] + 4, markBox(c)[1] + 4], cx = x + w / 2, cy = y + 86;
-    await trace(ring.map(([px, py]) => [px + cx - 60, py + cy - 60]), 0.9, (e) => (rp = e));
-    await trace(star.map(([px, py]) => [px + cx, py + cy]), 0.8, (e) => (sp = e));
-    sfx('hype'); burst(cx, cy, true);
+    const cx = w / 2, cy = 86;
+    await trace(ring.map(([px, py]) => c.point(px + cx - 60, py + cy - 60)), 0.9, (e) => (rp = e));
+    await trace(star.map(([px, py]) => c.point(px + cx, py + cy)), 0.8, (e) => (sp = e));
+    sfx('hype'); burst(...c.point(cx, cy), true);
   }
 
   // ---------------------------------------------------------------- edits on what's drawn (part ids p1, p2 …)
@@ -1986,7 +2027,7 @@
   // ---------------------------------------------------------------- speech: the caption at the bottom
   const cap = document.createElement('div');
   cap.setAttribute('role', 'status'); cap.setAttribute('aria-live', 'polite');
-  Object.assign(cap.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', maxWidth: 'min(720px, 80vw)', padding: '8px 16px', font: `500 13px ${MONO}`, color: TEXT, background: GLASS, border: `1.5px solid ${ACC}`, boxShadow: `0 0 12px ${rgba(ACC, 0.45)}`, borderRadius: '2px', opacity: '0', transition: 'opacity .2s', pointerEvents: 'none', textAlign: 'center', zIndex: '5' });
+  Object.assign(cap.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', maxWidth: 'min(720px, 80vw)', padding: '8px 16px', font: `500 13px ${MONO}`, color: TEXT, background: GLASS, border: `1px solid ${BORDER}`, boxShadow: '0 4px 12px rgba(0,0,0,.26)', borderRadius: 'var(--roam-radius)', opacity: '0', transition: 'opacity var(--roam-fade)', pointerEvents: 'none', textAlign: 'center', zIndex: '5' });
   const mountCap = () => document.body.appendChild(cap);
   if (document.body) mountCap(); else document.addEventListener('DOMContentLoaded', mountCap);
   const caption = { show(text) { cap.style.bottom = `${(R.safe?.bottom ?? 0) + 18}px`; cap.textContent = text; cap.style.opacity = text ? '1' : '0'; }, hide() { cap.style.opacity = '0'; } };
@@ -2154,7 +2195,7 @@
   // ---------------------------------------------------------------- the reminders card: Today / Later
   // The sidecar's list ({ today, later, seconds, flash, toggle }), shown as a card like the drawn list. It belongs to
   // this overlay (part 'reminders', local): new drawings and stale windows leave it; ×, Esc and Clear all close it.
-  const REM_W = 340, REM_PART = 'reminders', HEADF = `800 16px ${DOTO}`;
+  const REM_W = 340, REM_PART = 'reminders', HEADF = `700 16px ${MONO}`;
   const REM = { data: { today: [], later: [] }, known: false, m: null, until: 0, timer: 0, shown: new Map(), ticked: new Map(), rings: new Map(), checks: new Map(), strikes: new Map(), flash: null, flashAt: 0 };
   const remOpen = () => !!REM.m && REM.m.alive && !REM.m.leaving;
   const remWhen = (i) => (i.done ? 'done' : i.overdue ? `late ${i.when}` : i.when || '');
@@ -2194,19 +2235,13 @@
     if (cw < 4) return;
     chrome(b, x, y, cw, ch);
     if (!this.ready) return;
-    b.fillStyle = 'rgba(120,255,226,0.06)'; b.fillRect(x + 2, y + 2, w - 4, 24);
-    b.fillStyle = DEEP; b.fillRect(x + 2, y + 26, w - 4, 1);
-    [0, 1].forEach((k) => { b.fillStyle = k ? DEEP : ACC; b.fillRect(x + 12 + k * 12, y + 11, 5, 5); });
-    typed(b, 'reminders', x + w / 2, y + 17, `500 10px ${MONO}`, DIM, (t - this.opened) / 0.4, { anchor: 'middle' });
-    pinIcon(b, x + w - 44, y + 13, this);
-    const cx = x + w - 18, cyy = y + 13;
-    b.fillStyle = this.hoverClose ? HOT : DIM; for (let k = -3; k <= 3; k++) { b.fillRect(cx + k - 1, cyy + k - 1, 2, 2); b.fillRect(cx + k - 1, cyy - k - 1, 2, 2); }
+    cardHeader(b, x, y, w, this, 'Reminders', t - this.opened, true);
     for (const c of [b, l]) { c.save(); c.beginPath(); c.rect(x + 2, y + 27, w - 4, h - 29); c.clip(); }
     try {
       for (const r of this.rows) {
         const ry = y + r.y;
         if (r.head) {
-          if (r.gap) { b.fillStyle = DEEP; for (let gx = x + 18; gx < x + w - 18; gx += 6) b.fillRect(gx, ry - 5, 3, 1.5); }
+          if (r.gap) { b.fillStyle = DEEP; b.fillRect(x + 18, ry - 5, w - 36, 1); }
           const hw = typed(b, r.head, x + 18, ry + 19, HEADF, TEXT, (t - this.opened) / 0.3);
           if (r.n) typed(b, String(r.n), x + 18 + hw + 8, ry + 18, SMALL, DIM, (t - this.opened - 0.1) / 0.2);
           continue;
@@ -2214,7 +2249,7 @@
         if (r.note || r.more) { typed(b, r.note || r.more, x + (r.note ? 40 : 18), ry + 17, SMALL, r.more && this.hoverId === '+more' ? HOT : DIM, (t - this.opened - 0.15) / 0.4); continue; }
         const it = r.i, a = t - (REM.shown.get(it.id) ?? this.opened);
         if (a <= 0) continue;
-        if (this.hoverId === it.id) { b.fillStyle = rgba(ACC, 0.07); b.fillRect(x + 4, ry, w - 8, r.h); }
+        if (this.hoverId === it.id) { b.fillStyle = rgba(ACC, 0.07); b.fill(surface(x + 4, ry, w - 8, r.h)); }
         const ink = it.done ? MID : it.overdue ? TONES.coral : this.color;
         pen(b, l, this, r.ring, clamp(a / 0.3, 0, 1), ink, { key: 'r' + it.id, w: 2.4 });
         wrapped(b, r.lines, x + 40, ry + 18, 19, BODY, it.done ? DIM : TEXT, (a - 0.1) / 0.4);
@@ -2299,7 +2334,7 @@
   // ---------------------------------------------------------------- hit areas: buttons, card close, card drag, links
   let drag = null, hovered = null, sizing = null;
   // Zoom limits for a card: never smaller than 60 %, never bigger than the screen.
-  const maxK = (m) => { const S = scr(); return Math.max(1, Math.min((S[2] - S[0] - 16) / (m.w + 8), (S[3] - S[1] - 16) / (m.h + 14))); };
+  const maxK = (m) => { const S = scr(); return Math.min((S[2] - S[0] - 16) / (m.w + 8), (S[3] - S[1] - 16) / (m.h + 14)); };
   // Save as image: the card drawn again on its own, at twice the size, glow and all, as a PNG. It's copied to the
   // clipboard where the webview allows it, and always sent to the sidecar, which saves it to Downloads.
   function cardImage(m, scale = 2) {
@@ -2311,7 +2346,7 @@
     Object.assign(m, { alpha: 1, hover: false, hoverSave: false, hoverClose: false, hoverFull: false, hoverGrip: false, hoverPin: false });
     try { m.draw(B, L, now()); } finally { Object.assign(m, keep); }
     B.setTransform(1, 0, 0, 1, 0, 0);
-    if (hasFilter) { B.globalAlpha = 0.75; B.filter = `blur(${4 * scale}px)`; B.drawImage(lit, 0, 0); B.filter = 'none'; B.globalAlpha = 1; }
+    if (hasFilter) { B.globalAlpha = 0.38; B.filter = `blur(${2.5 * scale}px)`; B.drawImage(lit, 0, 0); B.filter = 'none'; B.globalAlpha = 1; }
     B.drawImage(lit, 0, 0);
     return base;
   }
@@ -2385,7 +2420,7 @@
     // Resizing: the corner follows the pointer, keeping the card's shape (it zooms from its top left).
     if (sizing) {
       const m = sizing.m, left = m.ox + m.dx, top = m.oy + m.dy;
-      m.k = clamp(Math.max((e.clientX - left) / m.w, (e.clientY - top) / m.h), 0.6, maxK(m));
+      m.k = clamp(Math.max((e.clientX - left) / m.w, (e.clientY - top) / m.h), Math.min(0.6, maxK(m)), maxK(m));
       touch(0.2); return;
     }
     setHover(hitAt(e.clientX, e.clientY));

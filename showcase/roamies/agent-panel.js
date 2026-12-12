@@ -8,23 +8,17 @@
 (() => {
   const R = window.Roamie;
   const css = `
-.rp { --bg: #051214; --panel: #071a1c; --ink: #e8fffa; --ink-2: #b4d8d1; --ink-3: #8ab8b0; --accent: #78ffe2;
-  --line-hi: #2f7c74; --line-hot: #4fbfa9; --s: 2px; --ease: cubic-bezier(.2, .8, .2, 1);
-  --notch: polygon(
-    calc(var(--s) * 2) 0, calc(100% - var(--s) * 2) 0, calc(100% - var(--s) * 2) var(--s), calc(100% - var(--s)) var(--s),
-    calc(100% - var(--s)) calc(var(--s) * 2), 100% calc(var(--s) * 2), 100% calc(100% - var(--s) * 2),
-    calc(100% - var(--s)) calc(100% - var(--s) * 2), calc(100% - var(--s)) calc(100% - var(--s)),
-    calc(100% - var(--s) * 2) calc(100% - var(--s)), calc(100% - var(--s) * 2) 100%, calc(var(--s) * 2) 100%,
-    calc(var(--s) * 2) calc(100% - var(--s)), var(--s) calc(100% - var(--s)), var(--s) calc(100% - var(--s) * 2),
-    0 calc(100% - var(--s) * 2), 0 calc(var(--s) * 2), var(--s) calc(var(--s) * 2), var(--s) var(--s), calc(var(--s) * 2) var(--s));
-  position: fixed; z-index: 5; width: 380px; display: flex; flex-direction: column;
-  background: var(--line-hot); clip-path: var(--notch); padding: 2px; box-sizing: border-box;
-  font: 400 12.5px/1.6 "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; color: var(--ink);
-  filter: drop-shadow(0 0 10px rgba(120, 255, 226, .18)) drop-shadow(0 8px 22px rgba(0, 0, 0, .45));
+.rp { --bg: #051214; --panel: #071a1c; --ink: var(--roam-ink); --ink-2: #b4d8d1; --ink-3: var(--roam-muted); --accent: var(--roam-mint);
+  --line-hi: var(--roam-edge); --s: 2px; --ease: cubic-bezier(.2, .8, .2, 1);
+  border: 1px solid var(--roam-edge); border-radius: var(--roam-radius); box-shadow: 0 5px 16px rgba(0,0,0,.24);
+  position: fixed; z-index: 5; width: 380px; max-width: calc(100vw - 16px); display: flex; flex-direction: column;
+  background: var(--roam-panel); color: var(--roam-ink); padding: 1px; box-sizing: border-box;
+  font: 400 12.5px/1.6 var(--roam-mono); color: var(--ink);
+  overflow: hidden;
   opacity: 0; transform: translateX(-8px) scale(.98); transform-origin: top left;
   transition: opacity .16s var(--ease), transform .16s var(--ease); pointer-events: auto; cursor: default; }
 .rp.on { opacity: 1; transform: none; }
-.rp-in { background: rgba(5, 18, 20, .97); color: var(--ink); clip-path: var(--notch); display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.rp-in { background: transparent; color: var(--ink); border-radius: calc(var(--roam-radius) - 1px); display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .rp-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 8px 14px; border-bottom: 1px solid #12302e; cursor: grab; touch-action: none; user-select: none; }
 .rp.drag .rp-head { cursor: grabbing; }
 .rp.drag { transition: none; }
@@ -32,7 +26,7 @@
 .rp.busy .rp-dot { animation: rp-blink .9s steps(2, jump-none) infinite; }
 .rp-status { flex: 1; font-size: 11px; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-x { all: unset; width: 26px; height: 26px; display: grid; place-items: center; color: var(--ink-3); cursor: pointer; flex: none; }
+.rp-x { all: unset; border-radius: var(--roam-radius); width: 26px; height: 26px; display: grid; place-items: center; color: var(--ink-3); cursor: pointer; flex: none; }
 .rp-x:hover { color: var(--ink); background: #0d2a2a; }
 .rp-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rp-body { overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; min-width: 0; padding: 12px 16px 14px; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-hi) transparent; }
@@ -51,8 +45,8 @@
 .rp-body s { color: var(--ink-3); }
 .rp-body code { font: inherit; color: var(--accent); }
 /* Arabic and Hebrew paragraphs (dir=auto): the Arabic font first, for its own word spacing; code stays monospace. */
-.rp-body :dir(rtl) { font-family: "Roamies Arabic RTL", "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; }
-.rp-body pre, .rp-body code, .rp-body :dir(rtl) pre, .rp-body :dir(rtl) code { font-family: "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; }
+.rp-body :dir(rtl) { font-family: "Roamies Arabic RTL", var(--roam-mono); }
+.rp-body pre, .rp-body code, .rp-body :dir(rtl) pre, .rp-body :dir(rtl) code { font-family: var(--roam-mono); }
 .rp-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; cursor: pointer; }
 .rp-body a:hover { color: #a8ffed; }
 .rp-body a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

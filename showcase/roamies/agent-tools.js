@@ -7,6 +7,22 @@
   const T = (R.agentTools = {});
   const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
+  // Small line symbols in the live task tag, centred on a 16px grid.
+  const symbols = {
+    look: 'M-8 0Q0 -11 8 0Q0 11 -8 0ZM2 0A2 2 0 1 1 -2 0A2 2 0 1 1 2 0',
+    screenshot: 'M-7 -2V-6H-3M3 -6H7V-2M7 2V6H3M-3 6H-7V2M-2 0H2M0 -2V2',
+    read: 'M-5 -7H5V7H-5ZM-2 -3H2M-2 0H2M-2 3H0',
+    write: 'M-6 6L-5 2L4 -7L7 -4L-2 5ZM1 -4L4 -1',
+    run: 'M-6 -5L-1 0L-6 5M1 5H7',
+    web: 'M7 0A7 7 0 1 1 -7 0A7 7 0 1 1 7 0M-7 0H7M0 -7Q-6 0 0 7Q6 0 0 -7',
+  };
+  const paths = new Map();
+  R.toolSymbol = (ctx, name, x, y) => {
+    if (!paths.has(name)) paths.set(name, new Path2D(symbols[name] || symbols.run));
+    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = R.glass.ACC;
+    ctx.lineWidth = 1.6; ctx.lineJoin = ctx.lineCap = 'round'; ctx.stroke(paths.get(name)); ctx.restore();
+  };
+
   // Looking at the screen (a screenshot): just the tag while the shot is taken. It stays up a moment so it can be read.
   T.look = {
     variants: ['screen', 'window'], label: 'looking at your screen',

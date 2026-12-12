@@ -831,14 +831,14 @@ fn tray_image() -> tauri::image::Image<'static> {
 // ---------- panel ----------
 
 // Wide enough for the sidebar beside a page as roomy as the old one-column panel.
-const PANEL_W: f64 = 560.0;
-const PANEL_H: f64 = 560.0;
+const PANEL_W: f64 = 640.0;
+const PANEL_H: f64 = 640.0;
 // How much bigger the page draws than its screen's scale (Windows' text size or a zoom; #215), and the icon it
 // last opened from, so a new size is placed the same way.
 static PANEL_ZOOM: Mutex<f64> = Mutex::new(1.0);
 static PANEL_FROM: Mutex<Option<tauri::Rect>> = Mutex::new(None);
 
-/// The panel page's devicePixelRatio: sized from it, the window holds the 560 by 560 page however big it draws.
+/// The panel page's devicePixelRatio: sized from it, the window holds the 640 by 640 page however big it draws.
 #[tauri::command]
 fn panel_scale(app: AppHandle, dpr: f64) {
     let Some(w) = app.get_webview_window(PANEL_LABEL) else { return };

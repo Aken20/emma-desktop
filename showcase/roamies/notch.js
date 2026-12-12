@@ -23,8 +23,6 @@
   // ---------- look ----------
   const INK = '#dcfff6', ACCENT = '#78ffe2';
   // The LED levels JARVIS is drawn in (12-sidekick.js), level 0 never drawn here: the capsule is the dark.
-  const PAL = [null, 'rgb(14,92,96)', 'rgb(40,196,184)', 'rgb(120,255,226)', 'rgb(230,255,250)'];
-  const L = PAL.length - 1;
   // Fillet where the capsule meets the top edge, flowing into the screen like the notch's own corners.
   const FILLET = 9;
   // Compact: the notch plus a wing either side for the globe and the status. Open: wide enough to read.
@@ -41,7 +39,7 @@
   const ICON = (d) => encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`);
 
   const css = `
-.nc { --ink: ${INK}; --ink-2: rgba(220,255,246,.62); --ink-3: rgba(220,255,246,.38); --accent: ${ACCENT};
+.nc { --ink: var(--roam-ink); --ink-2: var(--roam-muted); --ink-3: var(--roam-muted); --accent: var(--roam-mint);
   --w: 180px; --h: 32px; --r: 0px; --f: ${FILLET}px;
   --y: 0px; --gl: .4; --gr: .4; --glow-a: #6fd6ff; --glow-b: #2a6bff;
   position: fixed; top: var(--y); left: 50%; z-index: 9; box-sizing: border-box; width: var(--w); height: var(--h);
@@ -65,7 +63,7 @@
   top .42s cubic-bezier(.6, 0, .8, .35) .08s; }
 /* Drop: a floating pill, no fillets (the neck joins it to the notch instead), a shadow to lift it off the page. */
 .nc.drop::before, .nc.drop::after { display: none; }
-.nc.drop { background: #000; border-radius: var(--r); }
+.nc.drop { background: var(--roam-panel); color: var(--ink); border-radius: var(--roam-radius); box-shadow: inset 0 0 0 1px var(--roam-edge); }
 .nc.drop.compact, .nc.drop.full { box-shadow: 0 12px 32px rgba(0, 0, 0, .34), 0 2px 6px rgba(0, 0, 0, .3), 0 0 0 1px rgba(120, 190, 255, .07); }
 .nc.drop.hot { cursor: pointer; }
 .nc.drop.full.hot { cursor: default; }
@@ -199,8 +197,8 @@
 /* The buttons row and the rating row are as wide as the text: measured mid-grow at the card's narrow width,
    "Don't allow" wrapped and the card kept ~30px of empty space under the buttons. */
 .nc-choices, .nc-rate { width: calc(var(--bw, ${OPEN_W}px) - 40px); box-sizing: border-box; }
-.nc-choices button { display: inline-flex; align-items: center; gap: 8px; font: inherit; letter-spacing: inherit; line-height: 1.3; border-radius: 999px;
-  padding: 4px 14px; cursor: pointer; border: 1px solid rgba(120,255,226,.45); background: transparent; color: var(--ink);
+.nc-choices button { display: inline-flex; align-items: center; gap: 8px; font: inherit; letter-spacing: inherit; line-height: 1.3; border-radius: var(--roam-radius);
+  padding: 4px 14px; cursor: pointer; border: 1px solid var(--roam-edge); background: transparent; color: var(--ink);
   transition: background-color .15s ease, border-color .15s ease; }
 .nc-choices button.k { padding: 5px 8px 5px 14px; }
 .nc-choices button:hover { background: rgba(220, 255, 246, .08); }
@@ -217,7 +215,7 @@
 .nc-rate { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 12px; min-height: 24px;
   border-top: 1px solid rgba(220, 255, 246, .1); font-size: 11.5px; line-height: 1.3; color: rgba(220, 255, 246, .55); }
 .nc-q { margin-inline-end: auto; }
-.nc-rate button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 5px 10px; border: 0; border-radius: 999px;
+.nc-rate button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 5px 10px; border: 0; border-radius: var(--roam-radius);
   font: inherit; letter-spacing: inherit; line-height: 1.3; background: transparent; color: rgba(220, 255, 246, .82); cursor: pointer;
   transition: background-color .15s ease, color .15s ease; }
 .nc-rate button:hover { background: rgba(220, 255, 246, .1); color: var(--ink); }
@@ -519,13 +517,6 @@
     const dpr = devicePixelRatio || 1, px = Math.max(1, Math.round(dpr));
     if (globe.width !== CELLS * px) { globe.width = globe.height = CELLS * px; }
     gctx.clearRect(0, 0, globe.width, globe.height);
-    const buf = new Map();
-    const put = (x, y, l) => {
-      const gx = Math.round(x), gy = Math.round(y);
-      if (gx < 0 || gy < 0 || gx >= CELLS || gy >= CELLS) return;
-      const k = gy * CELLS + gx;
-      if ((buf.get(k) ?? 0) < l) buf.set(k, l);
-    };
     const playing = R.voiceOut?.playing?.();
     jst.dt = dt; jst.t += dt;
     jst.mode = st.mode === 'error' ? null : playing ? 'talk' : st.mode === 'tool' ? 'think' : st.mode;
@@ -534,32 +525,10 @@
     jst.happy = st.mode === 'done' ? 0.6 : 0;
     jst.mouth = playing ? (jst.voice > 0.35 ? 'talk2' : jst.voice > 0.08 ? 'talk1' : null) : st.mode === 'error' ? 'frown' : null;
     jst.brow = st.mode === 'think' || st.mode === 'tool' ? 'raised' : null;
-    const k = { put, L, th: () => 0 };
-    const person = R.people?.[st.look];
-    // The lens shows whoever was picked: JARVIS's globe, a person (head and shoulders), or the Roamie's blob.
-    if (person) person.body(k, CELLS / 2 - 0.5, CELLS / 2 + 3, 10, jst);
-    else if (st.look === 'jarvis' || !st.look || !R.jarvis) R.jarvis?.body(k, CELLS / 2 - 0.5, CELLS / 2 - 0.5, 10.5, jst);
-    else blob(put, jst);
-    for (const [k, l] of buf) {
-      gctx.fillStyle = PAL[clamp(l, 1, L)];
-      gctx.fillRect((k % CELLS) * px, Math.floor(k / CELLS) * px, px, px);
-    }
-  };
-
-  // The original Roamie in the lens: a glowing goo blob that breathes and talks, two dark eyes that blink and look.
-  const blob = (put, s) => {
-    const c = CELLS / 2 - 0.5, v = s.voice ?? (s.mode === 'listen' ? s.heard * 0.6 : 0);
-    const rx = 9 + v * 1.4, ry = 8.2 - v * 0.6 + 0.3 * Math.sin(s.t * 2.2), cy = c + 1.5;
-    const ex = Math.round(s.look[0] * 1.6), ey = Math.round(s.look[1] * 1.2), blink = (s.t % 4.2) < 0.12;
-    for (let y = -11; y <= 11; y++) for (let x = -11; x <= 11; x++) {
-      const d = (x * x) / (rx * rx) + (y * y) / (ry * ry);
-      if (d > 1) continue;
-      // Eyes: holes in the light (2 tall, 1 when blinking); the mouth opens with the voice.
-      const eye = (x === -3 + ex || x === 3 + ex) && (blink ? y === -1 + ey : y >= -2 + ey && y <= -1 + ey);
-      const mouth = v > 0.1 && x >= -1 && x <= 1 && y >= 2 && y <= 2 + Math.round(v * 2.5);
-      if (eye || mouth) continue;
-      put(c + x, cy + y, d < 0.35 ? 4 : d < 0.7 ? 3 : 2);
-    }
+    jst.reduced = reduced(); jst.spin ??= 0; jst.open = !jst.reduced && jst.t % 4.2 < .12 ? 0 : 1;
+    const look = R.people?.[st.look] || (st.look === 'classic' ? R.classic : R.jarvis);
+    const center = globe.width / 2;
+    look?.body({ ctx: gctx }, center, center, center * .94, jst);
   };
 
   // ---------- the waveform ----------

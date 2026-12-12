@@ -21,18 +21,18 @@ final class InkStroke {
     init() {
         edge.fillColor = nil
         edge.strokeColor = rim
-        edge.lineWidth = 2.5
+        edge.lineWidth = 2
         edge.lineJoin = .round
         fill.fillColor = accent
         fill.shadowColor = accent
-        fill.shadowOpacity = 0.75
-        fill.shadowRadius = 6
+        fill.shadowOpacity = 0.4
+        fill.shadowRadius = 4
         fill.shadowOffset = .zero
         group.addSublayer(edge)
         group.addSublayer(fill)
         // Dimmer until it snaps shut, so it's clear when a mark has counted.
         group.opacity = 0.55
-        for l in [group, edge, fill] { l.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull(), "opacity": NSNull()] }
+        for l in [group, edge, fill] { l.actions = ["path": NSNull(), "shadowPath": NSNull(), "position": NSNull(), "bounds": NSNull(), "opacity": NSNull()] }
     }
 
     static let base: CGFloat = 2.8
@@ -71,6 +71,7 @@ final class InkStroke {
         let path = Self.outline(pts, radii)
         edge.path = path
         fill.path = path
+        fill.shadowPath = path
     }
 
     /// The stroke's outline: offset both sides by the radius, join with curves, round caps at both ends.
@@ -210,7 +211,7 @@ final class InkView: NSView {
     private func pulse(_ s: InkStroke) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let a = CABasicAnimation(keyPath: "shadowRadius")
-        a.fromValue = 6; a.toValue = 16; a.duration = 0.16; a.autoreverses = true
+        a.fromValue = 4; a.toValue = 10; a.duration = 0.16; a.autoreverses = true
         a.timingFunction = CAMediaTimingFunction(name: .easeOut)
         s.fill.add(a, forKey: "snap")
     }
