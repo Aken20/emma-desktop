@@ -1,9 +1,9 @@
 // Models served by Ollama, LM Studio and the user's own servers. Run: npm test
 import assert from 'node:assert/strict';
-import { LOCAL_API_KEY_PLACEHOLDER, getAuthStorageKeys, getModel, getModelsForProvider } from '@kenkaiiii/gg-core';
+import { LOCAL_API_KEY_PLACEHOLDER, getAuthStorageKeys, getModel, getModelsForProvider, getSupportedThinkingLevels } from '@kenkaiiii/gg-core';
 import {
   LMSTUDIO, MAX_SERVERS, MIN_CONTEXT, OLLAMA, OLLAMA_KEY, connectLocal, contextNote, downNote, forgetLocal, localModels, newServer, noModelsNote,
-  serverFor, serverList, serverUrl, syncLocal,
+  serverFor, serverList, serverUrl, syncLocal, toggleLocalThinking,
 } from '../local.mjs';
 
 const model = (rawId, o = {}) => ({ rawId, endpointId: 'ollama', contextWindow: 4096, contextWindowKnown: false, supportsTools: true, supportsImages: true, supportsThinking: true, ...o });
@@ -155,5 +155,30 @@ assert.match(downNote(gpu, 'http://10.0.0.5:8000/v1 rejected the API key (HTTP 4
 assert.match(contextNote(4096, LMSTUDIO), /LM Studio gives this model only 4k.*Context Length/);
 assert.match(contextNote(8192, gpu), /GPU box says this model has only 8k/);
 assert.equal(contextNote(MIN_CONTEXT, gpu), '');
+
+// Mixed capabilities on one custom server, including a model with a nested name.
+const mixedServers = [{ id: 'strata', label: 'STRATA', baseUrl: 'http://127.0.0.1:8000/v1' }];
+const ids = ['org/qwen:1', 'plain', 'native'].map((x) => `local/strata/${x}`);
+const reload = () => connectLocal(auth, serverList(JSON.parse(JSON.stringify(mixedServers))).at(-1), {
+  probe: async (endpoint) => ({ endpoint, reachable: true, models: ['org/qwen:1', 'plain', 'native'].map((raw) =>
+    model(raw, { endpointId: endpoint.id, supportsThinking: raw === 'native' })) }),
+});
+const capabilities = () => ids.map((id) => getModel(id).supportsThinking);
+await reload();
+assert.deepEqual(capabilities(), [false, false, true]);
+assert.equal(toggleLocalThinking(mixedServers, ids[2]), false);
+assert.equal(toggleLocalThinking(mixedServers, ids[0]), true);
+assert.deepEqual(capabilities(), [true, false, true]);
+assert.deepEqual(getSupportedThinkingLevels('local', ids[0]), ['low', 'medium', 'high']);
+assert.equal(getModel(ids[0]).contextWindow, MIN_CONTEXT);
+await reload();
+assert.equal(getModel(ids[0]).thinkingOverride, true);
+assert.equal(toggleLocalThinking(mixedServers, ids[1]), true);
+assert.equal(toggleLocalThinking(mixedServers, ids[0]), true);
+assert.deepEqual(capabilities(), [false, true, true]);
+await reload();
+assert.deepEqual(capabilities(), [false, true, true]);
+assert.deepEqual(getSupportedThinkingLevels('local', ids[0]), []);
+forgetLocal('strata');
 
 console.log('local: ok');

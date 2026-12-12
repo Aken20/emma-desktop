@@ -2,7 +2,7 @@
 // add (llama.cpp, vLLM, oMLX…). gg-core finds the models and talks to them; this picks the ones Roamies can use and
 // keeps their context window honest.
 import {
-  DEFAULT_LOCAL_ENDPOINTS, LOCAL_API_KEY_PLACEHOLDER, clearRuntimeModels, localAuthStorageKey, parseLocalModelId, probeEndpoint,
+  DEFAULT_LOCAL_ENDPOINTS, LOCAL_API_KEY_PLACEHOLDER, clearRuntimeModels, getModel, localAuthStorageKey, parseLocalModelId, probeEndpoint,
   registerRuntimeModels, toModelInfo,
 } from '@kenkaiiii/gg-core';
 
@@ -18,12 +18,16 @@ export const MIN_CONTEXT = 32_768;
 export const withWindow = (info, contextWindow) => ({ ...info, contextWindow, maxOutputTokens: Math.max(512, Math.min(4096, Math.floor(contextWindow / 4))) });
 
 // A server the user added that doesn't say a model's window (hosted APIs like NVIDIA NIM list only ids) gets Roamies'
-// minimum, not gg-core's 4k guess: fitted to half of 4k, every earlier turn was dropped (#150).
+// minimum, not gg-core's 4k guess: fitted to half of 4k, every earlier turn was dropped (#150). Its models think when the
+// user said they do: servers don't say, so gg-core marks them as not thinking and Effort was stuck at Off (#248).
 /** Models that use tools, seeing images or not: those that don't can still be subagents. `windows`: measured contexts by id. */
 export const toolModels = (probes, windows = new Map()) => probes.filter((p) => p.reachable).flatMap((p) => p.models
   .filter((m) => m.supportsTools)
   .map((m) => {
     const info = toModelInfo(m, p.endpoint);
+    if (!info.supportsThinking && p.endpoint.custom && p.endpoint.thinkingModels?.includes(info.id)) {
+      info.supportsThinking = info.thinkingOverride = true;
+    }
     if (m.contextWindowKnown) return info;
     if (windows.has(info.id)) return withWindow(info, windows.get(info.id));
     return p.endpoint.custom ? withWindow(info, MIN_CONTEXT) : info;
@@ -40,6 +44,7 @@ export const serverList = (saved) => [...BUILT_IN, ...(Array.isArray(saved) ? sa
   id: s.id, label: s.label, baseUrl: s.baseUrl, kind: 'custom', custom: true,
   // Off means "let the server say" (llama.cpp reports it), not "never".
   ...(s.images === true ? { supportsImages: true } : {}),
+  ...(Array.isArray(s.thinkingModels) ? { thinkingModels: s.thinkingModels.filter((id) => typeof id === 'string') } : {}),
 }))];
 
 /** The server a local model id runs on, from the list. */
@@ -79,6 +84,17 @@ export async function storedKey(auth, id) {
 const onServer = (id) => (m) => m.provider === 'local' && parseLocalModelId(m.id)?.endpointId === id;
 
 /** Takes a server's models out of the Model menu (after it's removed). */
+// Keep the runtime model and saved choice in sync even when the server is offline.
+export function toggleLocalThinking(saved, id) {
+  const endpoint = serverFor(serverList(saved), id), m = getModel(id);
+  if (!endpoint?.custom || !m || !onServer(endpoint.id)(m) || (m.supportsThinking && !m.thinkingOverride)) return false;
+  const server = saved.find((x) => okServer(x) && x.id === endpoint.id);
+  const ids = new Set(endpoint.thinkingModels);
+  if (m.thinkingOverride) ids.delete(id); else ids.add(id);
+  server.thinkingModels = [...ids];
+  registerRuntimeModels([{ ...m, supportsThinking: ids.has(id), thinkingOverride: ids.has(id) }]);
+  return true;
+}
 export const forgetLocal = (id) => clearRuntimeModels(onServer(id));
 
 /**

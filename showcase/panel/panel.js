@@ -599,6 +599,9 @@
     const m = findModel(value);
     if (!m) return null;
     const stops = effortStops(m);
+    const custom = state.localServers?.some((x) => x.custom && value.startsWith(`local:local/${x.id}/`));
+    const change = (label) => link(label, () => act(`local:thinks:${m.id}`), { k: `thinks:${slot}`, aria: `${label} for ${m.name}` });
+    if (!stops && custom) return el('p', { className: 'effort-none' }, 'Thinking not detected. ', change('Enable effort'));
     if (!stops) return el('p', { className: 'effort-none', textContent: "This model doesn't think." });
     const ticks = el('div', { className: 'effort-ticks', 'aria-hidden': 'true' }, stops.map((s, i) => { const t = el('span', { textContent: EFFORT_NAMES[s] ?? s }); t.style.setProperty('--i', i); return t; }));
     ticks.style.setProperty('--n', stops.length);
@@ -614,7 +617,8 @@
       on: { input: (e) => show(Number(e.target.value)), change: (e) => act(`effort_${slot}:${stops[Number(e.target.value)]}`) },
     });
     show(Number(range.value));
-    return el('div', { className: 'effort' }, el('p', { className: 'sub', textContent: 'Effort' }), range, ticks, hint ? effortHint() : null);
+    return el('div', { className: 'effort' }, el('p', { className: 'sub', textContent: 'Effort' }), range, ticks, hint ? effortHint() : null,
+      m.thinkingOverride ? el('p', { className: 'effort-none' }, change('Use automatic detection')) : null);
   }
   function modelPage() {
     const on = state.providers.filter((p) => p.on);
@@ -1339,7 +1343,7 @@
     const s = {
       version: '0.9.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
       status: { state: 'ready', text: 'Ready' }, busy: false, canNew: true,
-      model: { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
+      model: q.has('effort') ? { provider: 'local', id: 'local/gpu-box/qwen3', name: 'Qwen3', providerLabel: 'Local models' } : { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
       providers: [
         { id: 'anthropic', label: 'Anthropic', on: true, method: 'oauth', key: true, signedIn: true, models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', levels: CLAUDE_LEVELS }, { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', levels: CLAUDE_LEVELS }] },
         { id: 'openai', label: 'OpenAI', on: false, method: 'oauth', key: true, models: [] },
@@ -1347,7 +1351,7 @@
         { id: 'moonshot', label: 'Kimi (Moonshot)', on: false, method: 'key', models: [], kinds: [
           { id: 'kimi-code', label: 'Kimi Code', billing: 'Uses your Kimi Code plan. Create the key in the Kimi Code Console.' },
           { id: 'moonshot', label: 'Moonshot', billing: 'Pay-per-token from platform.moonshot.ai.' }] },
-        { id: 'local', label: 'Local models', on: q.has('local'), method: 'local', models: q.has('local') ? [{ id: 'local/ollama/qwen3-vl:8b', name: 'qwen3-vl:8b (Ollama)', levels: [] }] : [],
+        { id: 'local', label: 'Local models', on: q.has('local'), method: 'local', models: q.has('local') ? [...(q.has('effort') ? [{ id: 'local/gpu-box/qwen3', name: 'Qwen3 (GPU box)', levels: [] }] : []), { id: 'local/ollama/qwen3-vl:8b', name: 'qwen3-vl:8b (Ollama)', levels: [] }] : [],
           // A coding model that can't see images: only the subagent pickers offer it.
           textModels: q.has('local') ? [{ id: 'local/ollama/qwen3-coder:30b', name: 'qwen3-coder:30b (Ollama)', levels: [] }] : [] },
         ...['xAI', 'GLM (Z.ai)', 'MiniMax', 'Xiaomi', 'DeepSeek', 'Sakana', 'OpenRouter', 'Hugging Face'].map((label) => ({ id: label.toLowerCase().replace(/\W/g, ''), label, on: false, method: 'key', models: [] })),
@@ -1356,7 +1360,7 @@
       localServers: [
         { id: 'ollama', label: 'Ollama', custom: false, baseUrl: null, on: q.has('local'), note: '' },
         { id: 'lmstudio', label: 'LM Studio', custom: false, baseUrl: null, on: q.has('local'), note: q.has('local') ? "LM Studio isn't running." : '' },
-        ...(q.has('local') ? [{ id: 'gpu-box', label: 'GPU box', custom: true, baseUrl: 'http://192.168.1.40:8000/v1', on: true, note: 'None marked as seeing images. Re-add to change.' }] : []),
+        ...(q.has('local') ? [{ id: 'gpu-box', label: 'GPU box', custom: true, baseUrl: 'http://192.168.1.40:8000/v1', on: true, note: q.has('effort') ? '' : 'None marked as seeing images. Re-add to change.' }] : []),
       ],
       loggingIn: null,
       recent: [
@@ -1461,6 +1465,12 @@
       if (id === 'fishlongapp') { s.fishLongApp = !s.fishLongApp; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'hybrid') { s.hybrid.on = !s.hybrid.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'backups') { s.fallbacks.on = !s.fallbacks.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('local:thinks:')) {
+        const m = s.providers.find((p) => p.id === 'local').models.find((x) => x.id === id.slice(13));
+        m.thinkingOverride = !m.thinkingOverride;
+        m.levels = m.thinkingOverride ? ['low', 'medium', 'high'] : [];
+        window.__panel({ kind: 'state', state: s });
+      }
       if (id.startsWith('effort_')) { const at = id.indexOf(':'); s.efforts[id.slice(7, at)] = id.slice(at + 1); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && ['autolisten', 'listenevery', 'livevoice'].includes(id)) { const k = id === 'autolisten' ? 'autoListen' : id === 'livevoice' ? 'liveVoice' : 'listenEvery'; s.voice[k] = !s.voice[k]; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && id.startsWith('speechlang:')) { s.voice.lang = id.slice(11); s.voice.langOnline = ['ar-SA', 'he-IL'].includes(s.voice.lang) ? true : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
