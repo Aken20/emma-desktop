@@ -70,6 +70,7 @@ assert.match(micTrouble('win32', 'blocked'), /Let desktop apps access your micro
 assert.match(micTrouble('win32', 'blocked'), /antivirus or work settings/, 'when the switches are already on');
 assert.ok(!/Windows/.test(micTrouble('linux', 'blocked')));
 assert.match(micTrouble('win32', 'lost'), /Bluetooth/);
+assert.match(micTrouble('darwin', 'picked'), /picked in Listening settings isn't sending any sound, so I'm using the automatic one/, 'a picked mic that sent nothing: the take went on another (#262)');
 assert.match(micTrouble('win32', 'failed', 'unsupported sample format I48'), /\(unsupported sample format I48\)/);
 assert.ok(micTrouble('win32', 'failed', 'x'.repeat(500)).length < 300, 'the system\'s words are cut short');
 for (const r of ['busy', 'blocked', 'lost', 'failed']) assert.ok(!/can't find a microphone/.test(micTrouble('win32', r)), `${r} isn't reported as a missing mic`);
