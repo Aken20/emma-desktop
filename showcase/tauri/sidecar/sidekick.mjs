@@ -34,7 +34,7 @@ import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, nudgeNow, parseDis
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
-import { EMOTES, EchoFilter, ReplyStream } from './reply.mjs';
+import { EMOTES, EchoFilter, ReplyStream, ThinkFilter } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
 import { copyText, createTools, expand, fitImage, formatWindows, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
 import { describeMarks } from './marks.mjs';
@@ -1552,7 +1552,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       if (drop && t.trim()) trimNext = true; else if (t) showText(t);
     };
     const cues = voice ? new CueFilter() : null; // voice cues are for the voice only, never shown
-    const echo = new EchoFilter(); // tool calls written out as text never reach the screen or the voice
+    // Tool calls written out as text never reach the screen or the voice, nor does thinking written into the text as
+    // <think>…</think> (#245): that's taken out first, and shows as thinking.
+    const think = new ThinkFilter((t) => ui({ kind: 'agent', e: { type: 'thinking', text: t } }));
+    const echoes = new EchoFilter();
+    const echo = { push: (t) => echoes.push(think.push(t)), flush: () => echoes.push(think.flush()) + echoes.flush() };
     const reply = new ReplyStream((ev) => {
       if (spoken && ev.type === 'emote') spoken.emote(ev.action);
       if (spoken && ev.type === 'text') spoken.push(ev.text);
