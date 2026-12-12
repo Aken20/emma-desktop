@@ -380,6 +380,17 @@ final class Feed {
     func append(_ buffer: AVAudioPCMBuffer) { lock.lock(); let t = target; lock.unlock(); t?.append(buffer) }
 }
 
+// Whether a mic has sent any sound yet: set on the audio thread, read on the main one.
+final class Heard {
+    private let lock = NSLock()
+    private var yes = false
+    func mark() { lock.lock(); yes = true; lock.unlock() }
+    func needsFallback(active: Heard?, running: Bool) -> Bool {
+        self === active && (!any || !running)
+    }
+    var any: Bool { lock.lock(); defer { lock.unlock() }; return yes }
+}
+
 // Wake listening keeps the mic open. On a Bluetooth headset that drops it (AirPods too) to call-quality sound for as
 // long as it's on, so it listens on the built-in mic instead. A mic picked in the panel is used for everything.
 enum InputDevice {
@@ -443,16 +454,41 @@ enum InputDevice {
     /// The mics a take tries, in order. AVAudioEngine's input unit is shared by the whole process, and once it's stuck
     /// on a mic that went away (an iPhone's Continuity mic dropping out) every new engine fails on it until a restart;
     /// naming a live mic unsticks it. Automatic tries the system's choice, then the default by name, then the built-in.
-    static func tries(picked: AudioDeviceID?, current: AudioDeviceID?, builtIn: AudioDeviceID?) -> [AudioDeviceID?] {
-        if picked != nil { return [picked] }
-        var out: [AudioDeviceID?] = [nil]
+    /// A mic picked in the panel (fallBack) comes first, then the default and the built-in by name, then the system's
+    /// choice, so a picked mic that won't work doesn't leave Roamies hearing nothing (#262). Wake listening's built-in
+    /// mic while the default is Bluetooth isn't a pick: only that one is tried.
+    static func tries(picked: AudioDeviceID?, current: AudioDeviceID?, builtIn: AudioDeviceID?, fallBack: Bool = false) -> [AudioDeviceID?] {
+        if picked != nil && !fallBack { return [picked] }
+        var out: [AudioDeviceID?] = [picked]
         for d in [current, builtIn] { if let d, !out.contains(d) { out.append(d) } }
+        if picked != nil { out.append(nil) }
         return out
     }
-    static func use(_ dev: AudioDeviceID, on input: AVAudioInputNode) -> Bool {
+    /// Points a new engine's input at dev. fresh (a picked mic, #262): the supported way, with the unit uninitialised
+    /// while it switches, so the input takes on the new mic instead of keeping the old one's format.
+    static func use(_ dev: AudioDeviceID, on input: AVAudioInputNode, fresh: Bool = false) -> Bool {
         guard let unit = input.audioUnit else { return false }
+        if fresh {
+            _ = AudioUnitUninitialize(unit)
+            do { try input.auAudioUnit.setDeviceID(dev) } catch { log("couldn't set mic \(dev): \(error)"); return false }
+            return AudioUnitInitialize(unit) == noErr
+        }
         var id = dev
         return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
+    }
+    /// A mic's own format as Core Audio has it (its sample rate and input channels), for the tap. Right after a switch
+    /// the engine can still report the old mic's, and a tap at the wrong rate hears nothing or stops the helper (#262).
+    static func format(_ dev: AudioDeviceID) -> AVAudioFormat? {
+        var rate = Float64(0), size = UInt32(MemoryLayout<Float64>.size)
+        var a = addr(kAudioDevicePropertyNominalSampleRate)
+        guard AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &rate) == noErr, rate > 0 else { return nil }
+        var c = addr(kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeInput)
+        guard AudioObjectGetPropertyDataSize(dev, &c, 0, nil, &size) == noErr, size > 0 else { return nil }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(dev, &c, 0, nil, &size, raw) == noErr else { return nil }
+        let channels = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self)).reduce(UInt32(0)) { $0 + $1.mNumberChannels }
+        return channels > 0 ? AVAudioFormat(standardFormatWithSampleRate: rate, channels: channels) : nil
     }
 }
 
@@ -635,6 +671,8 @@ final class Voice {
     // The mic the open engine listens on (nil: the default input). With the wake word on, the engine stays open between
     // takes: closing and reopening it reconfigures the audio devices, which briefly drops what's playing.
     private var engineDevice: AudioDeviceID?
+    private var pickedTap: Heard?
+    private var toldPickFailed = false // the user heard once that the picked mic didn't work (#262)
     private var wakeText = "", woke = false, wakeMiss: String?
     private var wakeWords = 0 // how many words the wake phrase took, in the take it started
     private var useAnalyzer: Bool { if #available(macOS 26, *) { return SpeechTranscriber.isAvailable } else { return false } }
@@ -997,6 +1035,7 @@ final class Voice {
 
     /// Another mic was picked: wake listening, or a mic kept open between takes, starts again on it next time.
     func micChanged() {
+        toldPickFailed = false
         if phase == .wake { stopWake() }
         if phase == .idle { stopAudio(close: true) }
     }
@@ -1108,7 +1147,8 @@ final class Voice {
     }
 
     /// device: a particular mic instead of the default one (wake listening, when the default is Bluetooth).
-    private func startAudio(device: AudioDeviceID? = nil) {
+    /// skipping: a picked mic that opened but sent no sound, so this take goes on the next one (#262).
+    private func startAudio(device: AudioDeviceID? = nil, skipping: AudioDeviceID? = nil) {
         failed = false
         // The wake word's open mic, on the mic this session wants: just a fresh recogniser on it.
         if let eng = engine, eng.isRunning, engineDevice == device, LiveTest.url == nil, let r = makeRecognizer() {
@@ -1137,23 +1177,39 @@ final class Voice {
         if LiveTest.url != nil { feed.set(r); rec = r; LiveTest.sink = ingest; return }
 
         feed.set(r)
-        var started: AVAudioEngine?, problem: String?
-        for dev in InputDevice.tries(picked: device, current: InputDevice.current(), builtIn: InputDevice.builtIn()) {
-            let eng = AVAudioEngine()
+        // The mic picked in the panel: switched the supported way, tapped in its own format, and not the only one tried.
+        let pick = device != nil && device == InputDevice.picked()
+        func install(_ eng: AVAudioEngine, _ dev: AudioDeviceID?, _ heard: Heard?) -> Bool {
             let input = eng.inputNode
-            if let dev, !InputDevice.use(dev, on: input) { log("couldn't switch to mic \(dev)"); continue }
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { continue }
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
+            if let dev, !InputDevice.use(dev, on: input, fresh: pick) { log("couldn't switch to mic \(dev)"); return false }
+            var format = input.outputFormat(forBus: 0)
+            if pick, let dev, let own = InputDevice.format(dev) {
+                if own.sampleRate != format.sampleRate || own.channelCount != format.channelCount {
+                    log("mic \(dev): \(Int(own.sampleRate)) Hz, \(own.channelCount) ch (the engine said \(Int(format.sampleRate)) Hz, \(format.channelCount) ch)")
+                }
+                format = own
+            }
+            guard format.sampleRate > 0, format.channelCount > 0 else { return false }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in heard?.mark(); ingest(buffer) }
+            return true
+        }
+        var startedTap: Heard?
+        var started: AVAudioEngine?, opened: AudioDeviceID?, problem: String?
+        for dev in InputDevice.tries(picked: device, current: InputDevice.current(), builtIn: InputDevice.builtIn(), fallBack: pick) where skipping == nil || dev != skipping {
+            let eng = AVAudioEngine()
+            let heard = pick && dev == device ? Heard() : nil
+            guard install(eng, dev, heard) else { continue }
             do {
                 eng.prepare()
                 try eng.start()
-                if dev != device { log("mic opened on device \(dev ?? 0) after the default one failed") }
+                if dev != device { log("mic opened on device \(dev ?? 0) after the \(pick ? "picked" : "default") one failed") }
                 started = eng
+                opened = dev
+                startedTap = heard
                 break
             } catch {
                 log("engine start failed\(dev.map { " on device \($0)" } ?? ""): \(error)")
-                input.removeTap(onBus: 0)
+                eng.inputNode.removeTap(onBus: 0)
                 problem = "\(error)"
             }
         }
@@ -1164,36 +1220,63 @@ final class Voice {
             return fail("no_input", problem.map { ["reason": "failed", "message": $0] } ?? [:])
         }
         engine = eng
-        engineDevice = device
+        // Fallen back from a picked mic: not on it, so the engine closes after the take and the next one tries it again.
+        engineDevice = pick && opened != device ? nil : device
         rec = r
         engineRestarted = false
+        if let startedTap, let device { watchPicked(eng, device, heard: startedTap) }
+        else if pick && !toldPickFailed {
+            toldPickFailed = true
+            emit(["type": "error", "code": "no_input", "reason": "picked"])
+        }
         // A mic plugged in or out stops the engine: wake listening starts again on the new one.
         configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: eng, queue: .main) { [weak self] _ in
             guard let self, self.engine === eng, self.phase == .wake else { return }
-            // Switching to the built-in mic (the default input is Bluetooth) reports a change of its own: restart on that
-            // mic once rather than stopping, which reopened the mic every 5 s and kept interrupting what was playing.
-            if let device, !self.engineRestarted, InputDevice.forListening() == device {
+            // A switch can report its own change. Never switch a fallback back to the failed pick.
+            if let device = self.engineDevice, !self.engineRestarted, InputDevice.forListening() == device {
                 self.engineRestarted = true
-                let input = eng.inputNode
-                input.removeTap(onBus: 0)
+                self.pickedTap = nil
+                eng.inputNode.removeTap(onBus: 0)
                 eng.stop()
-                _ = InputDevice.use(device, on: input)
-                let format = input.outputFormat(forBus: 0)
-                if format.sampleRate > 0, format.channelCount > 0 {
-                    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
+                let heard = pick ? Heard() : nil
+                if install(eng, device, heard) {
                     eng.prepare()
                     do {
                         try eng.start()
-                        wakeLog("restarted on the built-in mic after a device change")
-                        self.recycleWake(uptime()) // a fresh recogniser for the restarted mic's format
+                        if let heard { self.watchPicked(eng, device, heard: heard) }
+                        self.recycleWake(uptime())
                         return
-                    } catch { wakeLog("restart on the built-in mic failed: \(error)") }
+                    } catch { wakeLog("mic restart failed: \(error)") }
                 }
+                if pick { self.retryAutomatic(device); return }
             }
             wakeLog("audio devices changed")
             self.stopWake()
             self.backOffWake(uptime())
         }
+    }
+
+    private func watchPicked(_ eng: AVAudioEngine, _ device: AudioDeviceID, heard: Heard) {
+        pickedTap = heard
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.engine === eng, heard.needsFallback(active: self.pickedTap, running: eng.isRunning) else { return }
+            log("the picked mic \(eng.isRunning ? "sent no sound" : "stopped"): trying the next one")
+            guard [Phase.wake, .armed, .holding, .handsFree].contains(self.phase) else { self.stopAudio(close: true); return }
+            eng.inputNode.removeTap(onBus: 0)
+            eng.stop()
+            self.retryAutomatic(device)
+        }
+    }
+
+    private func retryAutomatic(_ device: AudioDeviceID) {
+        pickedTap = nil
+        feed.set(nil)
+        let old = rec
+        rec = nil
+        old?.cancel()
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
+        engine = nil
+        startAudio(device: device, skipping: device)
     }
 
     /// With the wake word on, a running engine on the wake word's own mic stays open with its sound going nowhere (see
@@ -1203,6 +1286,7 @@ final class Voice {
         feed.set(nil)
         if !close, wakeOn, LiveTest.url == nil, let eng = engine, eng.isRunning, engineDevice == InputDevice.forListening() { return }
         LiveTest.sink = nil
+        pickedTap = nil
         if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         guard let eng = engine else { return }
         eng.inputNode.removeTap(onBus: 0)
@@ -1483,7 +1567,19 @@ if args.contains("--test-spaces") {
 if args.contains("--test-mics") {
     var bad = 0
     func check(_ name: String, _ ok: Bool) { print("\(ok ? "ok" : "FAIL") \(name)"); if !ok { bad += 1 } }
-    check("a picked mic is the only one tried", InputDevice.tries(picked: 7, current: 3, builtIn: 4) == [7])
+    check("wake's built-in mic while the default is Bluetooth (not a pick): the only one tried", InputDevice.tries(picked: 4, current: 3, builtIn: 4) == [4])
+    check("a picked mic first, then the default and the built-in by name, then the system's choice", InputDevice.tries(picked: 7, current: 3, builtIn: 4, fallBack: true) == [7, 3, 4, nil])
+    check("a picked mic that is the default: tried once by name", InputDevice.tries(picked: 3, current: 3, builtIn: 4, fallBack: true) == [3, 4, nil])
+    check("a picked built-in with no live default: then the system's choice", InputDevice.tries(picked: 4, current: nil, builtIn: 4, fallBack: true) == [4, nil])
+    check("fallBack changes nothing for automatic", InputDevice.tries(picked: nil, current: 3, builtIn: 4, fallBack: true) == [nil, 3, 4])
+    let oldTap = Heard(), restart = Heard()
+    check("the old timer cannot stop a replacement tap", !oldTap.needsFallback(active: restart, running: false))
+    oldTap.mark()
+    check("old buffers don't mask a silent restart", restart.needsFallback(active: restart, running: true))
+    restart.mark()
+    check("a replacement buffer keeps the picked mic", !restart.needsFallback(active: restart, running: true))
+    check("a stopped restart falls back", restart.needsFallback(active: restart, running: false))
+    check("a mic that isn't there has no format of its own", InputDevice.format(0) == nil)
     check("automatic: the system's choice, then the default by name, then the built-in", InputDevice.tries(picked: nil, current: 3, builtIn: 4) == [nil, 3, 4])
     check("the default is the built-in: tried once by name", InputDevice.tries(picked: nil, current: 4, builtIn: 4) == [nil, 4])
     check("no live default: straight to the built-in", InputDevice.tries(picked: nil, current: nil, builtIn: 4) == [nil, 4])
