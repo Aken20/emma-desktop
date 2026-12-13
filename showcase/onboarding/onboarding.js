@@ -66,8 +66,8 @@
   // Short speech bubble above the head, typed out with the Sidekick's voice blips.
   let quipText = '', quipShown = 0, quipUntil = 0;
   function quip(text, secs = 2.4) {
-    quipText = text; quipShown = 0; quipUntil = clock + secs + text.length * 0.035;
-    quipEl.textContent = '';
+    quipText = text; quipShown = 1; quipUntil = clock + secs + text.length * 0.035;
+    quipEl.textContent = text.slice(0, quipShown);
     quipEl.classList.add('on');
     sfx('pop');
   }
@@ -1355,10 +1355,10 @@
       else if (m.type === 'ob_files') { if (m.request) filesAsked = true; reply({ kind: 'files', status: Object.fromEntries(['Desktop', 'Documents', 'Downloads'].map((f) => [f, filesAsked ? 'granted' : 'unknown'])) }, m.request ? 1200 : 0); }
       else if (m.type === 'ob_login') {
         // Claude: the one-time download, then the browser. &login=hang: the browser never comes back (cancel or time out).
-        // &login=error: a failure Roamies doesn't recognise (its code, and Copy details); &login=refused: one it does,
+        // &login=error: a failure Roamies doesn't recognise (with Copy details); &login=refused: one it does,
         // still worth reporting; &login=offline and &login=long (the longest line): ones with nothing to report. &copy=fail: copying the details fails.
         const fail = {
-          error: { error: "Sign-in didn't work (E10). Try again.", code: 'E10', copy: true },
+          error: { error: "Sign-in didn't work. Try again.", code: 'E10', copy: true },
           refused: { error: "ChatGPT sign-in didn't finish. Try again.", code: 'E13', copy: true },
           offline: { error: "Can't reach ChatGPT. Check your internet.", code: 'E1A', copy: false },
           long: { error: "ChatGPT didn't come back from the browser. Try again.", code: 'E15', copy: false },

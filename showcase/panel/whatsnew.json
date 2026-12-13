@@ -1,6 +1,20 @@
 {
   "updates": [
     {
+      "version": "0.1.63",
+      "date": "2026-12-13",
+      "items": [
+        { "kind": "fixed", "title": "Switch models from the top", "text": "Click my model name to pick a model from any connected account without leaving the page." },
+        { "kind": "fixed", "title": "Claude sign in", "text": "I open the full Claude sign in link so the browser no longer says it's invalid." },
+        { "kind": "improved", "title": "Errors in plain words", "text": "I tell you when your login expires instead of showing an error code." },
+        { "kind": "fixed", "title": "A steady header", "text": "My controls stay put while you sign in or I check for updates." },
+        { "kind": "fixed", "title": "Messages stay out of the way", "text": "My notices no longer push settings up or down." },
+        { "kind": "fixed", "title": "Neater account controls", "text": "I lined up the buttons for signing in, signing out and adding keys." },
+        { "kind": "fixed", "title": "No scrolling in the sidebar", "text": "I fit all the pages and Quit into the sidebar, even in shorter windows." },
+        { "kind": "fixed", "title": "Hearts in full view", "text": "My hearts and lightning bolts no longer get cut off in the header or Appearance." }
+      ]
+    },
+    {
       "version": "0.1.62",
       "date": "2026-12-13",
       "items": [
@@ -505,13 +519,6 @@
       "date": "2026-11-08",
       "items": [
         { "kind": "fixed", "title": "Drawings clear on new pages", "text": "Drawings stuck around when a page was slow to read. They clear properly now." }
-      ]
-    },
-    {
-      "version": "0.1.23",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "Drawings follow the screen", "text": "When the page changes under a drawing, Roamies wipes it, in any app." }
       ]
     }
   ]

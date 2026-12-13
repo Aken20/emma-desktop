@@ -209,8 +209,15 @@
         anger: ['.##.##.', '##...##', '.......', '##...##', '.##.##.'],
         flame: ['..#...', '..##..', '.###.#', '.#####', '######', '##.###', '#...##', '.####.'],
       };
+      // Panel canvases have no room above the head. Keep the full reaction in the upper corner.
+      const cornerIcon = (icon, jarvis, bob) => {
+        const rows = ICONS[icon];
+        const right = Math.ceil(rows[0].length / 2) + (jarvis ? 4 : 2);
+        const above = rows.length + (jarvis ? 8 : 3);
+        return [gw - right - 2, above + 2 - bob];
+      };
       const bubble = (gx, gy, icon) => {
-        const rows = ICONS[icon], sc = P < 6 && form === 'default' ? 2 : 1, h = rows.length * sc, w = rows[0].length * sc;
+        const rows = ICONS[icon], sc = !o.compactReactions && P < 6 && form === 'default' ? 2 : 1, h = rows.length * sc, w = rows[0].length * sc;
         const x0 = gx - Math.ceil(w / 2) - 2, y0 = gy - h - 3, x1 = x0 + w + 3, y1 = gy;
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           const corner = (x === x0 || x === x1) && (y === y0 || y === y1);
@@ -876,9 +883,12 @@
             const icon = { wave: 'heart', hype: 'bolt', remind: act.a % 1.2 < 0.6 ? 'excl' : 'clock', upset: 'anger', motivate: 'flame' }[A];
             const side = A === 'remind' && hands[0].x > hands[1].x - R ? -1 : 1;
             const sf = env.safe ?? {}, top = Math.ceil(((sf.top ?? 0) + R * 0.9) / P);
-            const gx = clamp(Math.round((bx + side * R * 0.95) / P), Math.ceil(((sf.left ?? 0) + R * 0.4) / P), Math.floor((env.w - (sf.right ?? 0) - R * 0.4) / P));
-            const gy = Math.max(top, Math.round((by - R * 1.3) / P) - Math.round(Math.abs(Math.sin(act.a * 6))));
-            if (look === 'jarvis') Roamie.jarvis?.readout({ put, L }, gx, gy, icon, act.a, act.dur, !(P < 6 && form === 'default'));
+            const bob = Math.round(Math.abs(Math.sin(act.a * 6)));
+            const [gx, gy] = o.compactReactions ? cornerIcon(icon, look === 'jarvis', bob) : [
+              clamp(Math.round((bx + side * R * 0.95) / P), Math.ceil(((sf.left ?? 0) + R * 0.4) / P), Math.floor((env.w - (sf.right ?? 0) - R * 0.4) / P)),
+              Math.max(top, Math.round((by - R * 1.3) / P) - bob),
+            ];
+            if (look === 'jarvis') Roamie.jarvis?.readout({ put, L }, gx, gy, icon, act.a, act.dur, o.compactReactions || !(P < 6 && form === 'default'));
             else bubble(gx, gy, icon);
           }
           plug?.gridOver?.(env);

@@ -1,6 +1,6 @@
 // One place that words every error a person sees. explain() turns whatever went wrong into one short line that says
 // what happened and what to do. The raw error never reaches the screen: it goes to the activity log and to Copy
-// details. Causes Roamies doesn't recognise keep their area's code in the line, so a report can be traced.
+// details. Codes are for diagnostics only.
 import { redact } from './diagnostics.mjs';
 
 /** The longest a line may be. */
@@ -20,8 +20,9 @@ const AREAS = {
   'sign-in': {
     guide: true,
     code: 'E10',
-    unknown: () => "Sign-in didn't work (E10). Try again.",
+    unknown: () => "Sign-in didn't work. Try again.",
     known: [
+      ['E1B', /incomplete Claude sign-in link/i, () => 'Claude sign-in link incomplete. Retry.'],
       ['E11', /cancell?ed|AbortError/i, () => 'Sign-in cancelled.'],
       ['E12', (e, s) => e?.name === 'ChatGPTPlanNotEnabledError' || /plan use isn't enabled|access_denied/i.test(s), () => 'Allow Use your ChatGPT plan, or use an API key.'],
       ['E13', /invalid_grant/i, (c) => `${c.who} sign-in didn't finish. Try again.`, true],
@@ -36,12 +37,13 @@ const AREAS = {
   },
   reply: {
     code: 'E20',
-    unknown: () => 'Something went wrong (E20). Ask me again.',
+    unknown: () => "I couldn't get a reply. Try again.",
     known: [
       ['E21', /Claude Code is updating/i, () => 'Claude Code is updating. Ask me again in a minute.'],
       // gg-agent gives up when a model keeps calling a tool in a shape it can't read (#240). Early: the tool's name could look like another cause.
       ['E2G', /repeatedly issued invalid arguments/i, () => 'This model kept using my tools wrong. Pick another one.', false, 'model'],
-      ['E22', /not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => `My ${c.who} login stopped working. Sign in again.`, false, 'model'],
+      ['E2H', /login reached its time limit|\b(?:login|session|token) (?:has )?expired\b|\bexpired (?:login|session|token)\b/i, (c) => `${c.who === 'Anthropic' ? 'Claude' : c.who} login expired. Sign in again.`],
+      ['E22', /failed to authenticate|not signed in|signed out|not logged in|NotLoggedIn|\b401\b|unauthori[sz]ed|invalid_grant|token refresh failed|authentication_error|(?:invalid|incorrect).{0,6}api.?key/i, (c) => `My ${c.who} login stopped working. Sign in again.`, false, 'model'],
       // Signed in with ChatGPT: each app gets its own weekly share of the plan (Settings > Usage > App limits), and it can
       // run out after a prompt or two while the plan itself has plenty left. "unavailable" shares the same message.
       ['E2B', /subscription_sharing_usage_unavailable/i, () => "ChatGPT couldn't check your plan usage. Try again soon."],
@@ -67,7 +69,7 @@ const AREAS = {
   key: {
     guide: true,
     code: 'E30',
-    unknown: () => "That key didn't save (E30). Try again.",
+    unknown: () => "That key didn't save. Try again.",
     known: [
       ['E31', /secret-tool isn't installed/i, () => 'Install secret-tool (libsecret), then try again.'],
       ['E32', /keyring|keychain|could not protect the key|secret service/i, (c) => (c.store ? `${c.store} didn't save the key. Try again.` : "The key didn't save safely. Try again."), true],
@@ -79,7 +81,7 @@ const AREAS = {
   },
   update: {
     code: 'E40',
-    unknown: () => "The update didn't work (E40). Try again later.",
+    unknown: () => "The update didn't work. Try again later.",
     known: [
       ['E41', /signature|minisign/i, () => "The update didn't pass its safety check. Try again later.", true],
       ['E42', DISK_FULL, () => 'Not enough disk space for the update. Free some up.'],
@@ -90,7 +92,7 @@ const AREAS = {
   },
   hearing: {
     code: 'E50',
-    unknown: () => "I couldn't hear that (E50). Try again.",
+    unknown: () => "I couldn't hear that. Try again.",
     known: [
       ['E51', /onnx|parakeet|voice model|model (?:file|load|missing|not found)/i, () => "My voice model didn't load. Restart Roamies.", true],
       ['E52', NET, () => 'Speech recognition needs the internet. Try again.'],
@@ -98,7 +100,7 @@ const AREAS = {
   },
   screen: {
     code: 'E60',
-    unknown: () => "That screenshot didn't work (E60). Try again.",
+    unknown: () => "That screenshot didn't work. Try again.",
     known: [
       ['E61', /screen recording|not authori[sz]ed|permission|denied/i, () => 'I need Screen Recording permission for that.'],
       ['E62', /timed? ?out|didn't answer/i, () => 'The screenshot took too long. Try again.'],
@@ -106,7 +108,7 @@ const AREAS = {
   },
   diagnostics: {
     code: 'E70',
-    unknown: () => "The diagnostics file didn't save (E70). Try again.",
+    unknown: () => "The diagnostics file didn't save. Try again.",
     known: [
       ['E71', DISK_FULL, () => 'Not enough disk space for the diagnostics file.'],
       ['E72', NO_ACCESS, () => "I couldn't write the diagnostics file there."],

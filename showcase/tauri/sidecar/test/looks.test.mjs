@@ -51,6 +51,25 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   assert.match(side, /your name and your voice: \$\{LOOKS\.slice\(0, -1\)/);
 }
 
+// Check every reaction pixel, including the tail and JARVIS's expanding brackets.
+{
+  const kit = src('../../../roamies/10-dither.js');
+  const reactions = kit.slice(kit.indexOf('const ICONS ='), kit.indexOf('const drawHands ='));
+  const make = new Function('gw', 'put', 'form', `const o = { compactReactions: true }, P = 4, L = 4;
+    ${reactions}
+return { cornerIcon, bubble, icons: Object.keys(ICONS) };`);
+  const R = { clamp: (v, a, b) => Math.max(a, Math.min(v, b)) };
+  new Function('window', src('../../../roamies/jarvis.js'))({ Roamie: R });
+  for (const [gw, gh] of [[50, 37], [52, 38]]) for (const form of ['default', 'small', 'cursor']) {
+    const put = (x, y) => assert.ok(x >= 0 && x < gw && y >= 0 && y < gh, `reaction clipped at ${x},${y}`);
+    const { cornerIcon, bubble, icons } = make(gw, put, form);
+    for (const icon of icons) for (const bob of [0, 1]) {
+      bubble(...cornerIcon(icon, false, bob), icon);
+      R.jarvis.readout({ put, L: 4 }, ...cornerIcon(icon, true, bob), icon, 1, 3, true);
+    }
+  }
+}
+
 // The characters draw at every size without throwing, inside their area, and the sprites are well formed.
 const warns = [];
 globalThis.window = { Roamie: {} };

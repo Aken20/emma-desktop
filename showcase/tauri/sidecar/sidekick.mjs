@@ -58,7 +58,7 @@ import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
-import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
+import { openAuth, claudeLoginUrl, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, toggleLocalThinking, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
 import { detailsText, explain } from './errors.mjs';
@@ -1804,11 +1804,14 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     const creds = await OAUTH[provider]({
       onOpenUrl: (url) => {
         if (!live()) return;
-        openUrl(url);
+        const link = provider === 'anthropic' ? claudeLoginUrl(url) : url;
+        if (!link) return run.controller.abort(new Error('Incomplete Claude sign-in link'));
+        openUrl(link);
         if (onboarding) tell({ phase: 'browser' });
         else say(`Opening ${PROVIDER_LABELS[provider]} in your browser. Sign in there!`, 'happy');
       },
       onPromptCode: async (message, signal) => {
+        if (run.controller.signal.aborted) return '';
         // ChatGPT's browser comes back to this computer by itself; pasting is only for a browser on another machine.
         // Refusing here leaves gg-core waiting on the browser alone, and this error is what shows if that fails.
         if (provider === 'openai') throw new Error("ChatGPT sign-in didn't come back from the browser. Try again.");
@@ -1820,7 +1823,7 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
       // Claude's: "Downloading Claude Code… 40% (56 of 140 MB)", then "Opening Claude sign-in…".
       onStatus: (m) => {
         console.error('[oauth]', m);
-        if (!live() || m === loginStatus) return;
+        if (!live() || run.controller.signal.aborted || m === loginStatus) return;
         loginStatus = m; tell({ phase: 'status', text: m }); panel();
       },
     }, run.controller.signal);
@@ -1840,7 +1843,7 @@ async function oauthLogin(provider, id = `l${++loginSeq}`) {
     console.error('login failed', err);
     // What OpenAI said when it refused the one-time code, so a report of it can be answered.
     if (err?.name === 'ChatGPTSignInError') logLine('signin_refused', { provider, reason: String(err.reason ?? ''), status: err.status ?? null, detail: redact(String(err.detail ?? '')).slice(0, 300), registration: err.returning ? 'returning' : 'new', retried: !!err.retried, callbackToExchangeMs: err.callbackToExchangeMs ?? null });
-    const p = problem('sign-in', err, { who: SIGNIN_NAMES[provider] ?? PROVIDER_LABELS[provider] });
+    const p = problem('sign-in', run.controller.signal.reason ?? err, { who: SIGNIN_NAMES[provider] ?? PROVIDER_LABELS[provider] });
     if (onboarding) tell({ phase: 'error', error: p.text, ...linked(p) });
     else say(p.text, 'concerned');
   } finally {
@@ -2661,6 +2664,7 @@ async function onMenu(id, via) {
     say(`Heavy jobs will use ${getModel(h.model)?.name ?? h.model}.`, 'happy');
   }
   else if (id.startsWith('model:')) {
+    if (busy) { menu(); return panelNote('Wait for my reply before switching models.'); }
     routeBack(); // the default is being changed: any heavy job's model steps aside
     const [, p, ...rest] = id.split(':');
     if (!canRun(p, rest.join(':'))) return;

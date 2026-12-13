@@ -7,6 +7,11 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const { window, document } = parseHTML(read('../../../panel/index.html'));
 const panelCss = read('../../../panel/panel.css');
 assert.doesNotMatch(panelCss, /\.pane p[^{}]*\{[^}]*white-space:\s*nowrap/, 'release notes and descriptions must wrap');
+// Fit all pages above Quit rather than just hiding the scrollbar on a short panel.
+assert.match(panelCss, /\.side \{[^}]*overflow: clip/);
+assert.match(panelCss, /\.nav \{[^}]*align-items: stretch; gap: 0/);
+assert.match(panelCss, /\.nav > li \{[^}]*flex: 1 1 [^;]+; min-height: 0; box-sizing: content-box/);
+assert.match(panelCss, /\.navi \{[^}]*height: 100%; min-height: 0/);
 const $ = selector => document.querySelector(selector);
 const noop = () => {};
 window.Element.prototype.scrollIntoView = noop;
@@ -135,6 +140,59 @@ for (const [tts, key] of [['fish', 'fishmodel'], ['gemini', 'geminimodel']]) {
   assert.ok(choices.nextElementSibling.matches('.why'));
   assert.doesNotMatch(choices.nextElementSibling.textContent, /per 100 replies/);
 }
+
+// Sign-in, progress, update and notification text must stay in their own slots.
+const pages = $('#compact-pages');
+assert.equal(pages.options.length, document.querySelectorAll('.navi').length);
+$('#nav-model').click();
+assert.equal(pages.value, 'model');
+pages.querySelector('option[value="home"]').selected = true;
+pages.dispatchEvent(new window.Event('change'));
+assert.equal($('.navi[aria-current]').dataset.page, 'home');
+const modelArrow = $('#head-model svg');
+const browserPrompt = 'Finish signing in to Claude in your browser…';
+refresh({ loggingIn: 'anthropic', status: { state: 'busy', text: browserPrompt }, update: { result: { ok: false } } });
+assert.equal($('#now').textContent, 'Use browser');
+assert.equal($('#now').dataset.tip, browserPrompt);
+assert.equal($('#head-update').textContent, 'Check again');
+refresh({ loggingIn: 'anthropic', status: { state: 'busy', text: 'Downloading Claude Code… 100% (140 of 140 MB)' }, update: { installing: true, available: '1.2.3' } });
+assert.equal($('#now').textContent, '↓ 100%');
+assert.equal($('#head-update').textContent, 'Updating…');
+assert.equal($('#head-model svg'), modelArrow);
+assert.equal($('#title').textContent, 'Roamies');
+assert.match(panelCss, /#status-text, #model-name, #head-update span \{[^}]*white-space: nowrap/);
+assert.match(panelCss, /\.arm \{[^}]*align-items: center/);
+assert.match(panelCss, /#note \{[^}]*position: absolute/);
+deliver({ kind: 'note', text: 'Sign-in failed.', copy: true });
+assert.equal($('#note').hidden, false);
+$('#note [aria-label="Dismiss message"]').click();
+assert.equal($('#note').hidden, true);
+
+// The header switches providers in place, including while the Accounts tab is open.
+$('#nav-model').click();
+$('#tab-accounts').click();
+const picker = $('#model-picker');
+assert.deepEqual(Array.from(picker.querySelectorAll('optgroup'), g => g.label), ['Anthropic', 'Gemini']);
+const gemini = picker.querySelector('option[value="gemini:gemini-4-neon"]');
+refresh({ status: { state: 'busy', text: 'Thinking' } });
+assert.equal(picker.querySelector('option[value="gemini:gemini-4-neon"]'), gemini);
+picker.querySelector('option[selected]').selected = false;
+gemini.selected = true;
+picker.dispatchEvent(new window.Event('change'));
+assert.equal($('#model-name').textContent, 'Gemini 4 Neon');
+assert.equal($('#tab-accounts').getAttribute('aria-selected'), 'true');
+$('#tab-default').click();
+assert.equal($('select[data-k="model"]').value, 'gemini:gemini-4-neon');
+for (const busy of [true, false]) {
+  refresh({ busy });
+  assert.equal(picker.disabled, busy);
+  assert.equal($('select[data-k="model"]').disabled, busy);
+}
+refresh({ providers: state.providers.map(p => ({ ...p, on: false })), model: null });
+assert.equal($('#head-model').hidden, true);
+assert.equal($('#head-accounts').hidden, false);
+$('#head-accounts').click();
+assert.equal($('#tab-accounts').getAttribute('aria-selected'), 'true');
 
 // Exercise the real receiver without starting the desktop sidecar or opening an account.
 const handler = read('../sidekick.mjs').match(/function panelAsk\([\s\S]*?\n}/)[0];

@@ -217,15 +217,42 @@
   };
   for (const page of ['home', 'memory', 'abilities']) $(`nav-${page}`).prepend(icon(page));
   $('head-quit').prepend(icon('power'));
-  $('head-model').onclick = () => show('model', true);
+  $('head-model').append(icon('down'));
+  $('head-accounts').onclick = () => { ui.tabs.model = 'accounts'; show('model', true); };
+  const pickModel = (e) => act(`model:${e.target.value}`);
+  $('model-picker').addEventListener('change', pickModel);
+  let pickerKey;
+  function syncModelPicker() {
+    const current = defaultModel();
+    const available = state.providers.filter(p => p.on && p.models.length);
+    $('model-picker').disabled = !!state.busy;
+    $('head-model').hidden = !available.length;
+    $('head-accounts').hidden = !!available.length;
+    // Leave an open native menu alone when only status or activity changes.
+    const key = JSON.stringify([current, available.map(p => [p.id, p.label, p.models.map(m => [m.id, m.name])])]);
+    if (key !== pickerKey) {
+      $('model-picker').replaceChildren(...defaultOptions(current));
+      pickerKey = key;
+    }
+  }
   // ---------------------------------------------------------------- header
   function head() {
     const s = state.status;
     const now = $('now');
     now.dataset.state = s.state;
-    if (now.textContent !== s.text) now.textContent = s.text;
-    const model = state.hybrid?.active ? `${modelName(state.hybrid.active)} (this job)` : state.model?.name;
-    $('head-model').replaceChildren(model || 'Sign in on Model', icon('down'));
+    const progress = state.loggingIn && s.text.match(/(\d+)%/);
+    const status = !state.loggingIn || state.busy ? s.text : progress ? `↓ ${progress[1]}%`
+      : /browser/i.test(s.text) ? 'Use browser' : 'Signing in…';
+    if ($('status-text').textContent !== status) $('status-text').textContent = status;
+    if (status !== s.text || clipped($('status-text'))) now.dataset.tip = s.text;
+    else delete now.dataset.tip;
+    now.setAttribute('aria-label', s.text);
+    syncModelPicker();
+    const model = state.hybrid?.active ? `${modelName(state.hybrid.active)} (this job)` : state.model?.name || 'Pick a model';
+    if ($('model-name').textContent !== model) $('model-name').textContent = model;
+    if (state.busy) $('head-model').dataset.tip = 'Wait for my reply before switching models.';
+    else if (clipped($('model-name'))) $('head-model').dataset.tip = model;
+    else delete $('head-model').dataset.tip;
     updateButton();
     react();
     // The sidebar marks a page that needs you: no account to answer with.
@@ -247,7 +274,9 @@
       : u.result ? ['Check again', "Couldn't check for updates. Check again", 'ghost', false]
       : ['Check for updates', 'Check for updates', 'ghost', false];
     b.hidden = false; b.disabled = off;
-    b.replaceChildren(label === 'Check for updates' ? icon('update') : label);
+    if (b.getAttribute('aria-label') !== aria) {
+      b.replaceChildren(label === 'Check for updates' ? icon('update') : el('span', { textContent: label }));
+    }
     b.className = kind;
     b.setAttribute('aria-label', aria);
     b.dataset.tip = u.result && !u.result.ok && !v && !u.checking ? u.result.error || aria : aria;
@@ -307,7 +336,7 @@
     const me = {
       pose: null, look, form,
       kit: Roamie.ditherKit({
-        id: 'panel', label: 'Panel', matrix: true, pixel: 1.3, glow: 0.55, speed: 80, pal: LED,
+        id: 'panel', label: 'Panel', compactReactions: true, matrix: true, pixel: 1.3, glow: 0.55, speed: 80, pal: LED,
         // busy: no acts of its own; pose: whatever's going on, except while it's acting something out.
         plugin: (kit) => { K = kit; return { busy: () => true, pose: () => (clock < actUntil ? null : POSES[me.pose]?.(clock) ?? null) }; },
       }).create(env),
@@ -345,20 +374,18 @@
   // Keep look changes in the avatar so the header doesn't reflow.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
   const avatar = liveRoamie($('avatar'), 100, 74, { y: 0.55 });
-  let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
-  function quip(text, secs = 2.6) {
-    const q = $('saying');
-    clearTimeout(quipTimer);
-    q.textContent = text;
-    quipTimer = setTimeout(() => { q.textContent = ''; }, secs * 1000);
-  }
+  const seen = { look: null, update: null, opened: 0 };
+  // Announce updates without duplicating the visible update button.
+  function quip(text) { $('saying').textContent = text; }
   function react() {
     if (!avatar) return;
     avatar.pose = state.busy ? 'think' : state.status.state === 'off' ? 'concerned' : null;
     avatar.setLook(state.look);
     if (seen.look && state.look !== seen.look) avatar.act('wave');
     avatar.setForm(state.size);
-    if (state.update.available && state.update.available !== seen.update && seen.look) { avatar.act('hype'); quip(`Roamies ${state.update.available} is here!`); }
+    if (state.update.available && state.update.available !== seen.update && seen.look) {
+      avatar.act('hype'); quip(`Roamies ${state.update.available} is here!`);
+    }
     seen.look = state.look; seen.update = state.update.available;
   }
 
@@ -610,10 +637,15 @@
   // The runnable models, one optgroup per signed-in provider, values 'provider:modelId'; `current` is the selected one ('' for none).
   // text: also the models that can't see images, in their own group per provider (subagents only).
   const modelOptgroups = (current, text = false) => state.providers.filter((p) => p.on).flatMap((p) => [
-    el('optgroup', { label: p.label }, p.models.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))),
+    p.models.length ? el('optgroup', { label: p.label }, p.models.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))) : null,
     text && p.textModels?.length ? el('optgroup', { label: `${p.label}, text only` },
       p.textModels.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))) : null,
   ].filter(Boolean));
+  const defaultModel = () => state.model ? `${state.model.provider}:${state.model.id}` : '';
+  const defaultOptions = (model) => [
+    ...(!model ? [el('option', { value: '', textContent: 'Pick a model', disabled: true, selected: true })] : []),
+    ...modelOptgroups(model),
+  ];
   // The model a 'provider:modelId' names (undefined when it isn't listed), and its display name (the raw id when it isn't).
   const findModel = (v) => {
     const i = v.indexOf(':');
@@ -663,11 +695,9 @@
   }
   function modelPage() {
     const on = state.providers.filter((p) => p.on);
-    const model = state.model ? `${state.model.provider}:${state.model.id}` : '';
+    const model = defaultModel();
     const select = on.length ? el('span', { className: 'px field select' },
-      el('select', { 'aria-label': 'Model', 'data-k': 'model', on: { change: (e) => act(`model:${e.target.value}`) } },
-        model ? null : el('option', { value: '', textContent: 'Pick a model', disabled: true, selected: true }),
-        modelOptgroups(model))) : null;
+      el('select', { 'aria-label': 'Model', 'data-k': 'model', disabled: !!state.busy, on: { change: pickModel } }, defaultOptions(model))) : null;
     // The accounts, then each local server (Ollama, LM Studio, the ones added) and the Add a server row.
     const servers = state.localServers ?? [];
     if (ui.addSent != null && servers.length > ui.addSent) { ui.addSent = null; ui.add = { label: '', url: '', key: '', images: false }; if (ui.key === ADD) ui.key = null; }
@@ -676,9 +706,9 @@
       el('div', { className: 'setting' },
         // Connected: a lit dot by the name, its word in a tooltip (and for screen readers).
         el('span', { className: 'acct-name' }, p.label, p.on ? el('span', { className: 'led on', role: 'img', 'aria-label': p.method === 'local' ? 'Connected' : 'Signed in', 'data-tip': p.method === 'local' ? 'Connected' : 'Signed in' }) : null),
-        p.on ? el('span', { className: 'row-btns' },
-          p.key ? changeKey(p) : null,
-          ui.key === p.id ? null : armed(p.signedIn && !p.keySaved ? 'Sign out' : 'Remove', 'Confirm', `signout:${p.id}`, `signout:${p.id}`, `Remove ${p.label} from Roamies`))
+        p.on ? el('span', { className: 'links' },
+          ui.key === p.id ? null : armed(p.signedIn && !p.keySaved ? 'Sign out' : 'Remove', 'Confirm', `signout:${p.id}`, `signout:${p.id}`, `Remove ${p.label} from Roamies`),
+          p.key ? changeKey(p) : null)
           : state.loggingIn === p.id ? el('span', { className: 'waiting', textContent: 'Signing in…' })
           : p.method === 'oauth' ? (p.key ? el('span', { className: 'links' }, signIn(p), addKey(p)) : signIn(p))
           : addKey(p)),
@@ -1277,7 +1307,7 @@
   let resizeTimer = 0;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => state && render(), 120); });
 
-  // A status message or text zoom can change the space for rows without a window resize.
+  // Text zoom can change the space for rows without a window resize.
   const refit = () => { if (state && $('pane-' + tab).classList.contains('paged')) render(); };
   if (window.ResizeObserver) new ResizeObserver(refit).observe(document.querySelector('.split'));
   document.fonts?.ready.then(refit);
@@ -1289,6 +1319,7 @@
   function note(text, bad = false, copy = false) {
     const n = $('note');
     n.replaceChildren(el('span', { textContent: text, title: text }), ...(copy ? [link('Copy details', copyProblem, { k: 'note-copy' })] : []));
+    n.append(el('button', { type: 'button', className: 'link', 'aria-label': 'Dismiss message', on: { click: () => { n.hidden = true; } } }, icon('close')));
     n.removeAttribute('title'); n.className = `note${bad ? ' bad' : ''}`; n.hidden = false;
     clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, copy ? 20000 : bad ? 9000 : 5000);
   }
@@ -1312,10 +1343,13 @@
     render(null, changed);
     const t = navi(name);
     if (changed) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
-    if (focus) t.focus();
-    t.scrollIntoView({ block: 'nearest' });
+    compactPages.options[TABS.indexOf(name)].selected = true;
+    if (focus) (t.offsetWidth === 0 ? compactPages : t).focus({ preventScroll: true });
   }
   document.querySelector('.side').addEventListener('animationend', (e) => e.target.classList.remove('ping'));
+  const compactPages = el('select', { id: 'compact-pages', 'aria-label': 'Page', on: { change: e => show(e.target.value) } },
+    TABS.map(t => el('option', { value: t, textContent: navi(t).textContent, selected: t === tab })));
+  document.querySelector('.side').prepend(compactPages);
   for (const t of TABS) navi(t).addEventListener('click', () => show(t));
   // Up and down walk the sidebar (Home and End jump to its ends); Tab goes on into the page.
   document.querySelector('.side').addEventListener('keydown', (e) => {
@@ -1522,7 +1556,7 @@
     // ?problem: an error was shown earlier (About gets Copy last error). ?note=bad: a failed save, with Copy details.
     // ?update=failed: the last check for updates failed (the button's tooltip says why).
     if (q.has('problem') || q.get('note') === 'bad') s.problem = { code: 'E30', at };
-    if (q.get('note') === 'bad') setTimeout(() => window.__panel({ kind: 'note', text: "That key didn't save (E30). Try again.", bad: true, copy: true }), 400);
+    if (q.get('note') === 'bad') setTimeout(() => window.__panel({ kind: 'note', text: "That key didn't save. Try again.", bad: true, copy: true }), 400);
     if (q.get('update') === 'failed') s.update.result = { ok: false, error: "Couldn't check for updates. Check your internet." };
     if (q.has('checking')) s.update.checking = true;
     if (q.has('norecent')) s.recentActivity = false;
@@ -1555,6 +1589,14 @@
       // A look change comes back as new state, as from the sidecar, so the Roamie's reaction can be seen.
       if (args.msg?.type === 'copy_problem') setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
       const id = args.msg?.id ?? '';
+      if (id.startsWith('model:')) {
+        const spec = id.slice(6), provider = spec.split(':')[0], model = findModel(spec);
+        if (model) {
+          s.model = { provider, id: model.id, name: model.name, providerLabel: s.providers.find(p => p.id === provider).label };
+          s.hybrid.active = null;
+          window.__panel({ kind: 'state', state: s });
+        }
+      }
       if (id.startsWith('size:')) { s.size = id.slice(5); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('tts:')) { s.tts = id.slice(4); s.studio = s.tts === 'voicestudio' ? STUDIO[q.get('studio')] ?? STUDIO.on : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('studiovoice:') && s.studio) { s.studio.voice = id.slice(12) === 'default' ? null : id.slice(12); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

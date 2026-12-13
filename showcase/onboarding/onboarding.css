@@ -124,7 +124,7 @@ body {
 
 /* ---------- steps ---------- */
 /* The right padding keeps the scrollbar, when there is one, clear of the text. */
-.step { flex: 1; min-height: 0; overflow-y: auto; padding-inline-end: 10px; animation: step-in .32s var(--ease); }
+.step { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-inline-end: 10px; animation: step-in .32s var(--ease); }
 
 /* ---------- scrollbars: a thin LED bar, square, in its own lane, never over the text ---------- */
 :root { --sb: 8px; }
@@ -227,7 +227,11 @@ h2 { margin: 0; font: 700 13px/1.35 var(--mono); font-stretch: 87.5%; color: var
 /* ---------- providers ---------- */
 .providers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
 /* The two sign-ins and the two reply choices: two wide cards a row, room for "Downloading Claude Code… 40%". */
-.providers.two { grid-template-columns: repeat(2, 1fr); }
+.providers.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#providers .prov small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#login-error[hidden] { display: flex; visibility: hidden; }
+#login-error { min-height: 24px; }
+#login-error .link { min-width: 12ch; text-align: right; }
 /* Fourteen kinds of API key: smaller cards, three a row. */
 .providers.keys { gap: 6px; margin-bottom: 10px; }
 .providers.keys .prov { align-items: center; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
