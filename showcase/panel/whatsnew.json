@@ -1,6 +1,16 @@
 {
   "updates": [
     {
+      "version": "0.1.62",
+      "date": "2026-12-13",
+      "items": [
+        { "kind": "improved", "title": "Lighter chats", "text": "I send less with each question so long chats use fewer tokens." },
+        { "kind": "improved", "title": "Less work when hidden", "text": "I use less of your computer's power when I'm off screen." },
+        { "kind": "fixed", "title": "The capsule waits for me", "text": "My reply stays up while I speak, even when I pause between words." },
+        { "kind": "fixed", "title": "Esc keeps the capsule closed", "text": "When you press Esc, I stop talking and late words no longer pop the capsule back open." }
+      ]
+    },
+    {
       "version": "0.1.61",
       "date": "2026-12-13",
       "items": [
@@ -502,14 +512,6 @@
       "date": "2026-11-08",
       "items": [
         { "kind": "fixed", "title": "Drawings follow the screen", "text": "When the page changes under a drawing, Roamies wipes it, in any app." }
-      ]
-    },
-    {
-      "version": "0.1.22",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "improved", "title": "Replies start sooner", "text": "I cut the wait before Roamies starts talking, and gave each voice more variety." },
-        { "kind": "improved", "title": "Photo cards fit", "text": "Photo cards now size themselves to the picture." }
       ]
     }
   ]

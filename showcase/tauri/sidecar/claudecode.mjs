@@ -7,6 +7,7 @@ import { environmentSecrets, redactValue, resolveToolSchema } from '@kenkaiiii/g
 import { recordClaudeCodeRateLimit } from '@kenkaiiii/gg-core';
 import { ZodError, prettifyError } from 'zod';
 import crypto from 'node:crypto';
+import { CHAT_TOOLS, resultText } from './chat.mjs';
 
 const MCP_SERVER = 'gg';
 const TOOL_PREFIX = `mcp__${MCP_SERVER}__`;
@@ -14,6 +15,7 @@ const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
 // Our own per-tool timeout must fire first so its specific message reaches the model.
 const SERVER_TIMEOUT_MARGIN_MS = 60_000;
 const MAX_SEED_CHARS = 400_000;
+const LIVE_BATCH_CHARS = 24_000;
 const INTERRUPT_GRACE_MS = 5_000; // how long interrupt() gets before the process is killed
 const INTERRUPTED_NOTE = 'Interrupted by the user before this tool call finished.';
 const STDERR_TAIL_CHARS = 4_000;
@@ -63,8 +65,6 @@ function fromSdkToolResult(b) {
     : '';
   return { type: 'tool_result', toolCallId: String(b.tool_use_id), content, ...(b.is_error ? { isError: true } : {}) };
 }
-const resultText = (c) => (typeof c === 'string' ? c : c.map((p) => (p.type === 'text' ? p.text : `[${p.type}]`)).join('\n'));
-
 function toSdkUserContent(content) {
   if (typeof content === 'string') return [{ type: 'text', text: content }];
   return content.map((p) => {
@@ -114,6 +114,7 @@ export function renderTranscript(messages, maxChars) {
 class SdkMessageMapper {
   turn = 0; totalUsage = { inputTokens: 0, outputTokens: 0 }; lastAssistant; syntheticError;
   #current; #startedAt; #stopReason = 'end_turn'; #usage = { inputTokens: 0, outputTokens: 0 };
+  #lookups = new Set();
   constructor(o) { this.o = o; }
   unpairedToolCalls() {
     const last = this.o.messages.at(-1);
@@ -170,6 +171,13 @@ class SdkMessageMapper {
       if (text) this.syntheticError = text;
       return [];
     }
+    // SDK schema lookups count toward usage, not Roamies actions, learning or replay history.
+    const visible = blocks.filter((b) => {
+      if (b.type !== 'tool_use' || b.name !== 'ToolSearch') return true;
+      this.#lookups.add(b.id);
+      return false;
+    });
+    if (!visible.length) return [];
     const id = String(message.id ?? '');
     if (!this.#current || this.#current.id !== id) {
       const fresh = { role: 'assistant', content: [] };
@@ -178,7 +186,7 @@ class SdkMessageMapper {
       this.lastAssistant = fresh;
     }
     const events = [];
-    for (const b of blocks) {
+    for (const b of visible) {
       const part = fromSdkBlock(b);
       this.#current.message.content.push(part);
       if (part.type === 'server_tool_call') events.push({ type: 'server_tool_call', id: part.id, name: part.name, input: part.input });
@@ -188,7 +196,7 @@ class SdkMessageMapper {
   }
   #user(raw) {
     if (!Array.isArray(raw)) return [];
-    const blocks = raw.filter((b) => b.type === 'tool_result');
+    const blocks = raw.filter((b) => b.type === 'tool_result' && !this.#lookups.has(b.tool_use_id));
     if (!blocks.length) return [];
     const calls = new Map(this.unpairedToolCalls().map((c) => [c.id, c]));
     const events = [];
@@ -229,7 +237,7 @@ const preview = (c) => (typeof c === 'string' ? c : c.map((b) => (b.type === 'te
 const toMcpContent = (c) => (typeof c === 'string' ? (c ? [{ type: 'text', text: c }] : [])
   : c.map((b) => (b.type === 'text' ? { type: 'text', text: b.text } : b.type === 'image' ? { type: 'image', data: b.data, mimeType: b.mediaType } : { type: 'text', text: `[${b.mediaType} omitted: not supported here]` })));
 
-function createToolBridge({ tools, signal, maxToolResultChars, onEvent }) {
+function createToolBridge({ tools, toolSearch, signal, maxToolResultChars, onEvent }) {
   const results = new Map(), invalidCounts = new Map();
   async function callTool(name, args, toolCallId, cancel) {
     const t0 = Date.now();
@@ -285,7 +293,13 @@ function createToolBridge({ tools, signal, maxToolResultChars, onEvent }) {
         if (method === 'tools/list') {
           const list = [];
           for (const tool of tools) {
-            try { list.push({ name: tool.name, description: tool.description, inputSchema: resolveToolSchema(tool), ...(READ_ONLY_TOOLS.has(tool.name) ? { annotations: { readOnlyHint: true } } : {}), _meta: { 'anthropic/alwaysLoad': true } }); } catch {} // unconvertible schema: left out
+            try {
+              list.push({
+                name: tool.name, description: tool.description, inputSchema: resolveToolSchema(tool),
+                ...(READ_ONLY_TOOLS.has(tool.name) ? { annotations: { readOnlyHint: true } } : {}),
+                _meta: { 'anthropic/alwaysLoad': !toolSearch || CHAT_TOOLS.has(tool.name) },
+              });
+            } catch {} // unconvertible schema: left out
           }
           return reply(id, { result: { tools: list } });
         }
@@ -334,7 +348,7 @@ const isAbortLike = (err) => /abort/i.test(err instanceof Error ? err.message : 
 // prompt, tools, session to resume) starts cold as before. At most one, let go after SPARE_IDLE_MS unused.
 let spare = null;
 const sha = (x) => crypto.createHash('sha256').update(typeof x === 'string' ? x : JSON.stringify(x)).digest('hex').slice(0, 16);
-const spareKey = (o, resume) => sha([o.executable, o.cwd, o.model, sha(o.system ?? ''), (o.tools ?? []).map((t) => t.name), o.maxTurns ?? 0, o.thinking ?? null, resume ?? null, sha(o.env ?? {})]);
+const spareKey = (o, resume) => sha([o.executable, o.cwd, o.model, sha(o.system ?? ''), (o.tools ?? []).map((t) => t.name), !!o.toolSearch, o.maxTurns ?? 0, o.thinking ?? null, resume ?? null, sha(o.env ?? {})]);
 export function closeSpare() {
   const s = spare; spare = null;
   if (!s) return;
@@ -346,22 +360,25 @@ export function closeSpare() {
 export const MAX_TOOL_DESCRIPTION = 16_384;
 // Everything a query is started with; `link` carries what's only known once a request takes it.
 function sdkOptions(o, resume, link) {
-  const bridge = createToolBridge({ tools: o.tools ?? [], signal: () => link.signal, onEvent: (event) => link.onEvent?.(event) });
+  const toolSearch = !!o.toolSearch;
+  const builtins = toolSearch ? ['ToolSearch'] : [];
+  const bridge = createToolBridge({ tools: o.tools ?? [], toolSearch, signal: () => link.signal, onEvent: (event) => link.onEvent?.(event) });
+  const allowedTools = [...builtins, ...bridge.allowedTools()];
   const abortController = new AbortController();
   const effort = effortForThinking(o.thinking);
   const options = {
     cwd: o.cwd,
     model: o.model,
     systemPrompt: { type: 'custom', prompt: o.system ?? '' },
-    tools: [], // none of Claude Code's own tools: only ours, through the bridge (and its safety checks)
+    tools: builtins, // discovery only; all actions still go through our bridge
     settingSources: [],
     strictMcpConfig: true,
     mcpServers: { [MCP_SERVER]: bridge.config },
-    allowedTools: bridge.allowedTools(),
-    canUseTool: async (name, toolInput) => (name.startsWith(TOOL_PREFIX) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Roamies.` }),
+    allowedTools,
+    canUseTool: async (name, toolInput) => (allowedTools.includes(name) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Roamies.` }),
     includePartialMessages: true,
     pathToClaudeCodeExecutable: o.executable,
-    env: { ...(o.env ?? process.env), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION) },
+    env: { ...(o.env ?? process.env), ...(toolSearch ? { ENABLE_TOOL_SEARCH: 'true' } : {}), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION) },
     abortController,
     stderr: (d) => link.stderr?.(d),
     ...(resume ? { resume } : {}),
@@ -467,6 +484,8 @@ async function* claudeCodeLoop(messages, o) {
   return { message: mapper.lastAssistant ?? { role: 'assistant', content: [] }, totalTurns: mapper.turn, totalUsage: { ...mapper.totalUsage } };
 }
 
+const userChars = (m) => typeof m.content === 'string' ? m.content.length : m.content[0]?.text?.length ?? 0;
+
 // ---------- agent ----------
 // Which message Claude Code saw last, as words and tool ids only: saving a session drops old images, and the
 // fingerprint must still match after the agent is rebuilt from disk.
@@ -476,16 +495,22 @@ export function fingerprint(m) {
 }
 // The Claude Code session to continue, or undefined when our history no longer matches it (trimmed, rewritten,
 // or turns from another provider), so a fresh one is seeded with the transcript instead.
-export function resumeId(state, messages) {
+export function resumeId(state, messages, fitted) {
   if (!state?.count) return undefined;
   const history = messages.filter((m) => m.role !== 'system');
   if (history.length < state.count || fingerprint(history[state.count - 1]) !== state.anchor) return undefined;
-  return history.slice(state.count).every((m) => m.role === 'user') ? state.sessionId : undefined;
+  if (!history.slice(state.count).every((m) => m.role === 'user') || state.liveChars > LIVE_BATCH_CHARS) return undefined;
+  // A matching last message alone would resurrect trimmed results and images from the SDK session.
+  if (fitted) {
+    const pending = history.length - state.count;
+    if (pending < 1 || state.view !== sha(fitted.slice(0, -pending))) return undefined;
+  }
+  return state.sessionId;
 }
 
 /**
  * prompt(content) → AgentStream, getMessages(), setSignal(). Options: model, system, priorMessages, tools, maxTurns,
- * thinking, signal, transformContext, executable, cwd, env, resume ({ sessionId, count, anchor } or null),
+ * thinking, signal, transformContext, prepareTurn, toolSearch, executable, cwd, env, resume (state from onResume or null),
  * onResume(state), onRateLimit, query (test seam).
  */
 export class ClaudeCodeAgent {
@@ -510,9 +535,10 @@ export class ClaudeCodeAgent {
   }
   async *#run() {
     const o = this.options;
-    const resume = resumeId(this.resume, this.messages);
-    // The live block and trimming apply to what's sent, not to the saved history.
-    const loopMsgs = [...(o.transformContext ? await o.transformContext(this.messages, {}) : this.messages)];
+    const fitted = o.transformContext ? await o.transformContext(this.messages, {}) : this.messages;
+    const resume = resumeId(this.resume, this.messages, fitted);
+    const loopMsgs = [...(o.prepareTurn ? o.prepareTurn(fitted, !resume) : fitted)];
+    const liveChars = resume && o.prepareTurn ? this.resume.liveChars + userChars(loopMsgs.at(-1)) - userChars(fitted.at(-1)) : 0;
     const base = loopMsgs.length;
     let sessionId = resume;
     try {
@@ -522,10 +548,12 @@ export class ClaudeCodeAgent {
         onRateLimit: o.onRateLimit ?? ((info) => void recordClaudeCodeRateLimit(info).catch(() => {})),
       });
     } finally {
-      this.messages.push(...loopMsgs.slice(base));
+      const added = loopMsgs.slice(base);
+      const view = sessionId && sha([...fitted, ...added]);
+      this.messages.push(...added);
       if (sessionId) {
         const history = this.messages.filter((m) => m.role !== 'system');
-        this.resume = { sessionId, count: history.length, anchor: fingerprint(history.at(-1)) };
+        this.resume = { sessionId, count: history.length, anchor: fingerprint(history.at(-1)), view, liveChars };
         o.onResume?.(this.resume);
       }
       if (o.keepWarm) warmSpare(o, resumeId(this.resume, [...this.messages, { role: 'user', content: '' }]));

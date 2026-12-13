@@ -1017,6 +1017,8 @@
       // A request is in progress: the Sidekick stays up for the whole turn, between its thoughts, tools and replies.
       working: (on) => { presence.working = !!on; presence.lastActive = now; },
       get visible() { return visible(); },
+      // Hidden bubbles and tools still need ticks to resolve their closing promises.
+      get idle() { return !b && !dying.length && !tool && !pen.held && !presence.working && !nat.on && !nat.ask && !m.drive; },
       // The speech bubble is still typing its words out.
       typing: () => !!b && b.kind === 'speech' && b.shown < b.text.length,
       get station() { return { ...station }; },

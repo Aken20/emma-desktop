@@ -141,6 +141,7 @@
       const keep = () => p.api.show?.({ summoned: true });
       p.api.cards = {
         trail: (e) => { keep(); trail.set(e, k); },
+        dismissTrail: () => { trail.open = false; trail.geo = null; trail.steps = []; },
         get open() { return trail.open; },
       };
     }

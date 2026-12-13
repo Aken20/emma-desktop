@@ -179,4 +179,10 @@ const objects = (name, node, at) => {
 };
 // The model-facing schemas, as the app sends them (lean.mjs), for every tool checked above.
 for (const t of leanTools(tools)) objects(t.name, resolveToolSchema(t), '');
+const { fixture } = await import('./prefix-fixture.mjs');
+for (const { name, parameters } of fixture('text').definitions) {
+  assert.equal(parameters.type, 'object', name);
+  assert.ok(parameters.properties, `${name} has input fields or an explicit empty object`);
+  objects(name, parameters, '');
+}
 assert.deepEqual(bare, [], 'every object lists its fields or takes any');

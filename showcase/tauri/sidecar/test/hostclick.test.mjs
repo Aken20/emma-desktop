@@ -71,3 +71,46 @@ console.log('host click-through tests: passed');
   delete window.Roamie.notch;
   console.log('host capsule-summon tests: passed');
 }
+
+// The shared poll must notice both a resting cursor and Esc changes, independently.
+{
+  const R = window.Roamie;
+  R.tiles[0].creature.agent.visible = false;
+  calls.length = 0;
+  tick();
+  R.ink = { loose: true };
+  over = true; tick(); tick();
+  R.ink.loose = false; tick();
+  over = false; tick();
+  assert.deepEqual(hot(), [true, false]);
+  assert.deepEqual(calls.filter(([c]) => c === 'esc_watch').map(([, a]) => a.on), [true, false]);
+}
+
+// Esc also cancels between chunks and late events cannot bring the reply back.
+{
+  const host = window.__roamieHost, agent = (type) => host({ kind: 'agent', e: { type } });
+  let closed = 0, stopped = 0, shown = 0, chunks = 0;
+  const show = () => shown++;
+  window.Roamie.notch = { enabled: true, active: true, speaking: true, begin: noop, close: () => closed++, text: show, fail: show };
+  window.Roamie.voiceOut = { playing: () => false, stop: () => stopped++, handle: m => { if (m.pcm) chunks++; } };
+  calls.length = 0;
+  host({ kind: 'esc' });
+  assert.equal(closed, 1); assert.equal(stopped, 1);
+  assert.ok(calls.some(([c, a]) => c === 'sidecar_send' && a.msg.id === 'stop' && a.msg.via === 'esc'));
+  host({ kind: 'speech', pcm: 'late' });
+  assert.equal(chunks, 0);
+  host({ kind: 'speech', stop: true });
+  agent('start'); host({ kind: 'esc' }); agent('text'); agent('error');
+  assert.equal(closed, 2); assert.equal(shown, 0);
+  host({ kind: 'speech', stop: true });
+  agent('start'); agent('text'); host({ kind: 'speech', pcm: 'next' });
+  assert.equal(shown, 1); assert.equal(chunks, 1);
+  let trail = false, open = false;
+  window.Roamie.tiles[0].creature.agent.cards = { trail: () => trail = true, dismissTrail: () => trail = false };
+  Object.assign(window.Roamie.notch, { reset: noop, tool: noop });
+  window.Roamie.panel = { open() { open = true; return this; }, append: noop, close: () => open = false };
+  agent('trail'); host({ kind: 'agent', e: { type: 'text', text: 'List:\n- One' } });
+  assert.ok(open && trail);
+  host({ kind: 'summon' }); agent('trail'); agent('done');
+  assert.equal(open, false); assert.equal(trail, false);
+}

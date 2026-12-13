@@ -9,7 +9,8 @@
   // pauses (a tool running) don't count; it eases back after a reply with none late. Elsewhere it stays LEAD.
   const ADAPT = !!window.ROAMIE_LINUX, MAX_LEAD = 1, JITTER = 0.5;
   let lead = LEAD, late = false;
-  let ac = null, out = null, meter = null, buf = null, id = null, endAt = 0, live = [], lv = 0;
+  let ac = null, out = null, meter = null, buf = null, id = null, endAt = 0, lv = 0;
+  const live = new Set();
   // How fast the voice talks (characters a second), learned from each whole reply: its audio length against how much
   // text it said. Drawings pace their marks to it (ink.js).
   let rate = 15, secs = 0;
@@ -18,7 +19,20 @@
   // The feelings in a reply (speech.mjs cueFeel): [where it starts in characters, feeling], from the brain ahead of the
   // audio. Placed in time by how much of the reply has played (pauses for tools don't count) and how fast it talks.
   const feels = new Map();
-  let sched = []; // the reply's chunks: [start, duration]
+  let sched = [], cursor = 0, heard = 0;
+  // The audio clock only advances. Count each completed chunk once, excluding gaps.
+  function played() {
+    if (!ac || id == null) return null;
+    const t = ac.currentTime;
+    while (cursor < sched.length) {
+      const [start, duration] = sched[cursor];
+      if (t <= start) break;
+      if (t - start < duration) return heard + (t - start);
+      heard += duration;
+      cursor++;
+    }
+    return heard;
+  }
   const isOver = (x) => { over.add(x); if (over.size > 20) over.delete(over.values().next().value); };
 
   const ctx = () => {
@@ -47,27 +61,28 @@
   const stop = () => {
     if (id) isOver(id);
     id = null; endAt = 0;
-    if (!ac || !live.length) return;
-    const t = ac.currentTime, old = live; live = [];
+    if (!ac || !live.size) return;
+    const t = ac.currentTime;
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 0.04);
-    for (const s of old) { try { s.stop(t + 0.05); } catch { /* not started */ } }
+    for (const s of live) { try { s.stop(t + 0.05); } catch { /* not started */ } }
+    live.clear();
   };
 
   const play = (m) => {
     const a = ctx();
-    if (m.id !== id) { stop(); id = m.id; secs = 0; sched = []; if (!late) lead = Math.max(LEAD, lead * 0.75); late = false; }
+    if (m.id !== id) { stop(); id = m.id; secs = cursor = heard = 0; sched = []; if (!late) lead = Math.max(LEAD, lead * 0.75); late = false; }
     const b = pcm(m.pcm, m.rate || 44100), s = a.createBufferSource();
     s.buffer = b; s.connect(out);
     const now = a.currentTime;
     // A new reply fades in over 30 ms (a replaced reply's tail never plays at full level).
-    if (!live.length) { out.gain.cancelScheduledValues(now); out.gain.setValueAtTime(0, now); out.gain.linearRampToValueAtTime(1, now + 0.03); }
+    if (!live.size) { out.gain.cancelScheduledValues(now); out.gain.setValueAtTime(0, now); out.gain.linearRampToValueAtTime(1, now + 0.03); }
     const gap = endAt ? now - endAt : 0; // > 0: what was queued has already played out
     let cushion = LEAD;
     if (ADAPT && gap > 0 && gap < JITTER) { late = true; lead = Math.min(MAX_LEAD, lead * 2); cushion = lead; }
     const at = Math.max(endAt, now + cushion);
     s.start(at); endAt = at + b.duration; secs += b.duration; sched.push([at, b.duration]);
-    live.push(s);
-    s.onended = () => { live = live.filter((x) => x !== s); };
+    live.add(s);
+    s.onended = () => live.delete(s);
   };
 
   let vol = null, volume = 1;
@@ -87,26 +102,17 @@
       }
       if (m.pcm) play(m);
     },
-    playing: () => !!ac && ac.state === 'running' && live.length > 0 && ac.currentTime < endAt + 0.05,
+    playing: () => !!ac && ac.state === 'running' && live.size > 0 && ac.currentTime < endAt + 0.05,
     cps: () => rate,
     // Seconds of the current reply heard so far (waits for chunks that came late don't count), or null with none.
-    played() {
-      if (!ac || id == null) return null;
-      const t = ac.currentTime;
-      let p = 0;
-      for (const [s, d] of sched) { if (t <= s) break; p += Math.min(d, t - s); }
-      return p;
-    },
+    played,
     // A reply is still being said: more of it is coming, or some is still sounding.
     speaking() { return id != null && (!over.has(id) || this.playing()); },
     // The feeling in what's being said right now (null: none, or nothing playing).
     feel() {
       const list = feels.get(id);
       if (!list || !this.playing()) return null;
-      const t = ac.currentTime;
-      let played = 0;
-      for (const [s, d] of sched) { if (t <= s) break; played += Math.min(d, t - s); }
-      const at = played * rate;
+      const at = played() * rate;
       let f = null;
       for (const [c, x] of list) { if (c > at) break; f = x; }
       return f;

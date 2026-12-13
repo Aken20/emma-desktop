@@ -875,12 +875,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const tools = [
     {
       name: 'take_screenshot',
-      description: "Look at the screen, only for what words can't show (images, layout, colours). target: 'front' (the window they're in: the default for 'this' or 'here'), an app name ('browser', 'Figma'; works behind other windows), 'window:<id>' from list_windows, or 'screen' (only when it must be everything).",
+      description: "Only for visuals (layout, images, colours). target: 'front' (default for 'this'), app name or 'browser' even behind windows, 'window:<id>' from list_windows, 'screen' only if all needed.",
       parameters: z.object({ target: z.string().optional() }), execute: screenshot,
     },
     {
       name: 'pin_avatar',
-      description: "Keep the Roamie in one place on the screen instead of letting it follow the cursor and roam: 'stay in the top right' means {corner:'top-right'}. corner: top-left, top-right, bottom-left, bottom-right or center (add margin for the gap from the edge, default 14). Or put it anywhere with x and y in screen pixels. release: true frees it to follow the cursor again. It stays pinned until moved or released, including across restarts.",
+      description: "Pin Roamie across restarts by corner ('stay top right' → 'top-right', margin default 14) or x,y screen pixels. release:true resumes following the cursor.",
       parameters: z.object({
         corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).optional(),
         x: z.number().optional(), y: z.number().optional(), margin: z.number().optional(), release: z.boolean().optional(),
@@ -945,13 +945,13 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       }] : []),
       {
         name: 'read_window',
-        description: "List an app window's controls (id, role, label, value) and all its text, including what's scrolled out of view, so you can read a whole page without scrolling or a screenshot. Needed for act_in_app ids; not for marking or clicking by visible words (draw or click_text do that). target: 'front', an app name, or 'browser'.",
+        description: "Read all text (even offscreen) and controls (id, role, label, value) without scrolling. Needed for act_in_app ids, not draw or click_text by words. target: 'front', app name or 'browser'.",
         parameters: z.object({ target: z.string().optional() }),
         execute: async ({ target = 'front' }) => readWindow(target),
       },
       {
         name: 'act_in_app',
-        description: "Do things in another app: click, fill forms, pick from dropdowns and date pickers, scroll, press keys. Steps run in order: put a whole task in one call. {do:'click_text', text}: a link, button or tab by its visible words (no read_window needed). {do:'fill', field, text}: one text field by its label, placeholder or id; replaces its text and checks it took (never click a label and type). {do:'choose', field, option}: an option in a dropdown, menu, type-to-search box or picker, however long the list (never scroll a list yourself). {do:'hover', text, near} (or id, or x, y): rests the pointer to show hidden controls (a ⋯ menu), then click_text what appears, in the same call. {do:'scroll', direction, amount, text or id}: only for content that loads as you scroll; to_end: true keeps going until a feed stops loading (things already on the page need no scrolling: click_text, fill and draw find them). {do:'click', id}; {do:'key', key} ('return', 'tab', 'escape'); {do:'type', text} only with the cursor already in a field; {do:'click_at', x, y} screenshot pixels, last resort; {do:'tab', text} (or workspace + index, or a control id) switches browser tabs through the browser itself, not by clicking the sidebar; {do:'workspace', name} switches a browser workspace and reports the tab it lands on; {do:'open_tab', url, workspace} opens a page there; {do:'close_tab', text|url|index, workspace} closes one; {do:'move_tab', text|url|index, workspace, to} moves one by reopening it there; {do:'workspace_create', name} and {do:'workspace_rename', workspace, name} change the workspace list; {do:'wait', seconds}. near: words from one item (its author, a post's first words) when many controls look alike (a Reply under every post). Dates: fill them as the page writes them (10/30/2026); if a calendar opens, choose the month and year, then click_text the day. Web addresses: use open, not the address bar; to search a site, open its search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). The result shows the window after the steps, with fresh ids and values: check it there, not with read_window. Every item on a long page: to_end if it loads more, one read_window, then one call doing every item with near; never survey a page by scrolling and screenshots. Never pay, send or delete unless asked for exactly that; pointing at a button isn't a request to click it. Delete, pay, send and sign-out clicks ask the user themselves, so when asked to click one, call this straight away instead of asking.",
+        description: "Batch a whole app task as ordered steps. {do:'click_text', text}: visible words, no read_window. {do:'fill', field, text}: label, placeholder or id; replaces and verifies (never click label then type). {do:'choose', field, option}: dropdown, menu, search box or picker; never scroll options. {do:'hover', text, near} (or id or x,y) rests the pointer to show hidden controls; click_text them in this call. {do:'scroll', direction, amount, text or id}: only for lazy loading; to_end:true until feed stops. Existing content needs no scrolling for click_text, fill or draw. Other do values and fields: click (id), key (key: return/tab/escape), type (text, only in focused field), click_at (x,y screenshot pixels, last resort), wait (seconds). Browser: tab (text, workspace + index or control id; not sidebar), workspace (name; reports active tab), open_tab (url, workspace), close_tab (text|url|index, workspace), move_tab (same plus to; reopens there), workspace_create (name), workspace_rename (workspace, name). near: distinguish duplicates by nearby author or words. Dates: fill in page format; if calendar opens choose month and year then click_text day. Use open for URLs, never address bar; open site search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). Verify from result (fresh ids and values), not read_window. All items: to_end if lazy, one read_window, one batch with near; never survey by scrolling/screenshots. Never pay, send or delete unless asked for exactly that; pointing isn't clicking. Requested delete/pay/send/sign-out clicks prompt for approval themselves; call directly.",
         parameters: z.object({
           target: z.string().optional(),
           // Steps sent as JSON text (or near-JSON, #240), or one step on its own, as some free models do (#159), are read
@@ -1068,23 +1068,21 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     ] : []),
     {
       name: 'draw',
-      description: `Draw on the user's screen while you talk: your Roamie becomes a cursor and draws each beat's marks while its line is spoken and captioned. One call holds a whole explanation or walkthrough; up to 12 beats, 40 marks each.
-beats [{say, marks, wait?}]: say is one line under 20 words, and your reply after draw never repeats or rephrases it (no restating the steps). 1 to 4 marks a beat, in the order you mention them. A mark is a kind plus that kind's fields below.
-Places (at, to, tie), best first: {text}: exact words on screen, in any text, image or canvas, even one character (case-sensitive); it scrolls there, target 'screen' searches every app, every: true marks each place it appears, within {x, y, w, h} keeps to one area. {id} from read_window, for controls without words. {x, y, w, h}: a thing's centre and size in pixels of your latest screenshot, for icons and shapes (a close guess is fitted to what's there).
-Screen: target (a control to click), ring (one thing to notice; r: corner radius), point (a small spot or icon), frame (a region), underline or strike (key or outdated words), check, cross, num (step order), label (text beside something; any mark takes label), connect (at → to; flow: true runs moving dots), trace (points: an odd-shaped group), scroll (dir), spotlight (one thing above all, sparingly), hover (with wait 'hover'), write (text, size: big words).
-Walkthroughs ("how do I…"): a beat per step, each a labelled target with wait 'click'; the next step is found after the click.
-Cards go beside the window. Each takes title, tie (what it explains) and card_size: small for an aside, large for something to read closely, full only when the user asks for full screen; normal by default:
-card (heading, text, items, sources); note (text); clip (title, text); sources ([{name, url}]); legend (keys [{tone, text}]); list (title, items): a checklist; the user can tick items off, add items and edit them, and changes reach you with their next message (reminders go in remember_commitment instead); mindmap (title, branches [{text, items: up to 6, tone}], 2 to 8): a topic's parts, opened by clicking.
-photo (query: a thing with a Wikipedia page, or url; text: caption): the parts of a thing, named with labels [{text, x, y}] (0 to 1 from the top left) only after see_photo has shown you that same picture.
-bars (bars [{label, value, tone}], unit): how much, biggest. graph (x_range, y_range, plots [{points, tone, label}], dots [{x, y, label}]): a curve or change over time. timeline (events [{when, text}]): when, in what order. table (columns [headings], rows [[one cell per column]], up to ${LIMITS.columns} by ${LIMITS.rows}): comparing; the first column names each row, cells stay short, "yes" or "no" draws a tick or a cross.
-flow (nodes [{id, text, shape: box|round|diamond, tone}], links [{from, to, label, flow}], dir: down|right; animate: true moves dots on every link): a process, a chain of causes or a decision; round starts or ends, a diamond asks; flow: true dots show what travels; up to ${LIMITS.nodes} nodes of a few words.
-map (region: world, a continent, or countries with commas; shade [{name, tone}], pins [{name, lat, lon}], routes [{from, to}] between pins): where; country outlines only, so cities, states and small countries are pins.
+      description: `Draw on screen as you speak. One explanation or walkthrough per call: beats [{say, marks, wait?}], max 12 beats, 40 marks each. The Roamie draws 1 to 4 marks in spoken order per beat. say: one spoken, captioned line under 20 words; your reply after draw never repeats or rephrases it (no restating the steps).
+Places (at, to, tie), best first: {text} exact case-sensitive words (even one character, images or canvas), auto-scrolls; target 'screen' searches all apps; every: true for all matches; within {x,y,w,h} narrows area. {id} from read_window for unlabelled controls. Icons/shapes: {x,y,w,h} centre and size in latest screenshot pixels, fitted automatically.
+Marks by kind: target (clickable control), ring (r: corner radius), point (icon), frame (region), underline, strike, check, cross, num (order), label (text; any mark takes label), connect (at → to, flow: true moving dots), trace (points), scroll (dir), spotlight (sparingly), hover (wait 'hover'), write (text, size). Walkthrough: one labelled target per beat, wait 'click' before finding the next.
+Cards beside window: title, tie (what it explains), card_size: small for an aside, large for something to read closely, full only on request, default normal.
+card (heading, text, items, sources); note (text); clip (title, text); sources ([{name, url}]); legend (keys [{tone, text}]); list (title, items): a checklist; the user can tick items off, add items and edit them. Changes arrive next message. For reminders use remember_commitment. mindmap (title, branches [{text, items: up to 6, tone}], 2 to 8 clickable branches).
+photo (query: Wikipedia subject, or url; text: caption): labels [{text, x, y}] (0 to 1 from top left) only after see_photo has shown you that same picture.
+bars (bars [{label, value, tone}], unit); graph (x_range, y_range, plots [{points, tone, label}], dots [{x, y, label}]); timeline (events [{when, text}]); table (columns [headings], rows [[one cell per column]], max ${LIMITS.columns} by ${LIMITS.rows}): row names first, short cells, yes/no render as tick/cross.
+flow (nodes [{id, text, shape: box|round|diamond, tone}], links [{from, to, label, flow}], dir: down|right): max ${LIMITS.nodes} short nodes; round endpoints, diamond decisions. Moving dots: flow per link or animate: true for all.
+map (region: world, continent or comma-separated countries; shade [{name, tone}], pins [{name, lat, lon}], routes [{from, to}] between pins). Country outlines only; pin cities, states and small countries.
 math (steps [{tex, note}]): working, one LaTeX line a step (\\frac{a}{b}, \\sqrt{x}, x^{2}, x_{1}, \\left( \\right), \\text{words}, Greek, \\times \\cdot \\pm \\le \\ne \\approx \\pi \\infty; no \\begin, & or \\\\ line breaks); note: what changed. geometry (vertices [{id, x, y}] y up, lines [{from, to, label, dash}], angles [{at, from, to, label}], circles [{at, r, label}]): a figure.
 molecule (smiles, label): a compound. model (title, parts [{shape: box|sphere|cylinder|cone|torus, at, size, rot [x,y,z] within -1 to 1, tone, label, motion}]): a physical thing or machine (a flow beside it only if it runs in stages); motion {do: spin|orbit|slide|pulse, axis, around, to, secs} shows it working: slide goes at → to and back, orbit circles "around", spin turns in place (a ball looks still), pulse swells.
 quiz (questions [{text, options: 2 to 4, answer: the right option word for word, explain}], up to ${LIMITS.questions}): "test me"; their score comes to you with their next message, so say a line and stop: never ask the questions in words too, or ask them for their answers or score.
-deep: true for "explain X in depth", "teach me how…", "walk me through…": one big card at a time, each replacing the last; 4 to 10 beats of a card each: the big picture, a stage per card, a short summary.
-Actions: type (text into the field at; needs actions allowed), copy (text), open (url), handoff (task), button (text, action {do: ask|open|copy, value}: a likely next step), emote (name: hype|wave|upset|remind|motivate), sfx (name). tone: accent, teal, amber, coral, lilac, sky, lime, red, white.
-A drawing stays until it's cleared, the window changes or the next one replaces it; keep: true keeps the cards up (screen marks still go) when adding to them or asked to. At most ${LIMITS.cardsShown} cards show at once (one more closes the oldest), so use the fewest. Each piece gets an id (p1, p2…); to change one: edit [{do: recolor|move|erase|clear, part, tone, dx, dy}] with no beats.${POINTER_OK ? '' : " On this desktop (Wayland) clicks and hovers in other apps can't be seen: never use wait; beats play one after another, so word each step to read well without pausing."}`,
+deep: true for in-depth teaching/walkthroughs: 4 to 10 beats, one big card replacing the last each beat: overview, stages, summary.
+Actions: type (text into field at; requires actions allowed), copy (text), open (url), handoff (task), button (text, action {do: ask|open|copy, value}), emote (name: hype|wave|upset|remind|motivate), sfx (name).
+Clears on dismissal, window change or next drawing. keep: true adds to existing cards, not screen marks. At most ${LIMITS.cardsShown} cards show at once (one more closes the oldest); minimize. Edit by part id (p1, p2…): edit [{do: recolor|move|erase|clear, part, tone, dx, dy}] without beats.${POINTER_OK ? '' : " On this desktop (Wayland) clicks and hovers in other apps can't be seen: never use wait; beats play one after another, so word each step to read well without pausing."}`,
       parameters: DrawArgs, modelSchema: drawModelSchema, executionMode: 'sequential', timeoutMs: 30 * 60_000,
       execute: draw,
     },
@@ -1122,7 +1120,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     },
     {
-      name: 'write_file', description: "Create or overwrite a text file (missing folders are made). Use this, not run_command, to create or change files: a new file needs no yes, overwriting asks. Several files: one call each, in the same turn (a shell loop that makes files has to ask).",
+      name: 'write_file', description: "Create or replace text files, making missing folders. Use instead of shell; one call per file in the same turn. Only overwrites ask.",
       parameters: z.object({ path: z.string(), content: z.string() }), executionMode: 'sequential',
       execute: async ({ path: p, content }, ctx) => {
         if (!allowActions()) throw new Error(actionsOff);
@@ -1137,7 +1135,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     },
     {
-      name: 'run_command', description: `Run a shell command in ${where} and return its output, for what other tools can't do (counting, sorting, mdfind to find files by name, git, moving or copying). Open things with open, and make or edit files with write_file (several: one call each, in the same turn): never sed -i or tee, and never a shell loop that makes files, which always needs a yes. A > redirect into a new file is fine; overwriting a file or changing things asks the user first, which is slow.`,
+      name: 'run_command', description: `Run shell in ${where} for gaps (counts, sorting, git, finding, moving or copying files); returns output. Use open to open, write_file to create/edit; never sed -i, tee or file creation loops. New-file > allowed; overwrites and changes ask first.`,
       parameters: z.object({ command: z.string() }), executionMode: 'sequential', timeoutMs: 190_000, // up to 2 min to answer, then the 60 s run
       execute: async ({ command }, ctx) => {
         if (!allowActions()) throw new Error(actionsOff);
@@ -1161,7 +1159,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     })),
     createWebFetchTool(undefined, { guardUrl: guardFetch }),
     {
-      name: 'open', description: 'Open a website, a file or folder, or an app by name (e.g. "Safari", "https://skool.com", "~/Documents"). Links open in the default browser; set app to open one in a particular browser or app (e.g. app "Safari" when the user says "in Safari").',
+      name: 'open', description: 'Open URL, path (file or folder) or app name. Links use default browser unless app specified (e.g. Safari).',
       parameters: z.object({ target: z.string(), app: z.string().optional() }),
       execute: async ({ target, app }) => {
         let t = String(target).trim();
@@ -1193,7 +1191,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'remember_commitment',
-      description: `Save what ${userName} commits to doing or asks to be reminded about (never small talk or what you'll do yourself). Saving shows their reminders list on screen by itself, so don't also draw one. kind: 'reminder' only for a plain "remind me to X at/in …" (clears once nudged); 'commitment' (default) for anything they say they'll do ("I'll finish the slides by Friday", "hold me to it"), open until they say it's done. due: "in 90s", "in 5m", "in 1h30m", "in 2 days", or local YYYY-MM-DDTHH:mm[:ss] or YYYY-MM-DD; none if no time. Resolve "Thursday", "at 2" or "tonight" from their message's timestamp. repeat, only when asked again and again: daily, weekdays, weekends, weekly, monthly, yearly, "every N minutes|hours|days|weeks|months" (5 minutes at least) or days like "mon,wed,fri", with due as the first time. A repeating reminder moves on as it fires, a repeating commitment (a habit, like the gym) when marked done. One saved item covers the whole series: never save one per day.`,
+      description: `Save ${userName}'s commitments and requested reminders only, not chat or your own work. Saving shows their reminders list on screen by itself, so don't also draw one. kind: reminder for "remind me to X at/in …" (clears on nudge); commitment by default ("I'll finish by Friday", stays until done). due: optional, relative (in 90s, in 5m, in 1h30m, in 2 days) or local YYYY-MM-DD[THH:mm[:ss]]; resolve from message timestamp. repeat only if requested: daily, weekdays, weekends, weekly, monthly, yearly, "every N minutes|hours|days|weeks|months" (min 5 minutes) or "mon,wed,fri". due starts series; reminders advance on firing, habits on completion. One saved item covers the whole series: never save one per day.`,
       parameters: z.object({ text: z.string().min(2).max(200), due: z.string().optional(), kind: z.enum(['reminder', 'commitment']).optional(), repeat: z.string().max(60).optional() }),
       execute: async ({ text, due, kind, repeat }) => {
         const ms = parseDue(due);
@@ -1231,7 +1229,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     {
       // The step trail on screen. Free to call: always alongside other tool calls, never in a turn of its own.
       name: 'plan_steps',
-      description: "A checklist on screen for a request with 3 or more parts (do x, then y, then z). First call: steps (a few words each, in order) with your first action. Then, with the calls that do a part: now: [its number(s), from 1]; it ticks off when they succeed. A part you skip or can't do: skipped: [{step, why}] with your next call. Never in a turn on its own, never for one or two parts.",
+      description: "On-screen checklist only for 3+ parts. Send steps (short, ordered) alongside first action; now: [1-based step numbers] with their actions (success ticks them); skipped: [{step, why}] with next call for missed parts. Never alone.",
       parameters: z.object({
         steps: z.array(z.string()).min(2).max(8).optional(),
         now: z.array(z.number().int()).optional(),
@@ -1246,7 +1244,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'snooze_reminder',
-      description: `Snooze a reminder that just went off ("snooze", "remind me again in an hour", "move it to tomorrow"). until: "in 10m" (the default), "1h", "tomorrow" (same time), "tonight" (8 pm) or local YYYY-MM-DDTHH:mm. Leave id out for the one that just went off. It also brings back a plain reminder that cleared itself.`,
+      description: `Snooze even a cleared reminder. Default id: just fired. until: "in 10m" (default), "1h", "tomorrow" (same time), "tonight" (8 pm) or local YYYY-MM-DDTHH:mm.`,
       parameters: z.object({ until: z.string().max(40).optional(), id: z.string().optional() }),
       execute: async ({ until = 'in 10m', id }) => {
         const target = snoozeTarget(id, firedReminders());
@@ -1268,7 +1266,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     ...(jobs ? [{
       name: 'schedule_job',
-      description: `Have a background agent do work at a set time, once or repeating ("every weekday at 8, sum up the tech news", "tomorrow at 9, check flight prices to Rome"). Unlike remember_commitment (a nudge for ${userName} to do something themselves), the agent does the work and you pass on its report. title: 2 to 5 words. brief: complete and specific (it sees none of this conversation). due, repeat: as in remember_commitment (no repeat for a one-off). type, returns, subagent: as in send_agent (a researcher returning an answer suits most checks and summaries).`,
+      description: `Schedule background work once or repeatedly. Unlike remember_commitment (a nudge for ${userName} to do something themselves), the agent does the work; relay its report. title: 2 to 5 words. brief: self-contained. due, repeat as in remember_commitment; omit repeat for once. type, returns, subagent as in send_agent (researcher + answer for summaries).`,
       parameters: z.object({
         title: z.string().min(1).max(60), brief: z.string().min(1).max(8000), due: z.string().max(40), repeat: z.string().max(60).optional(),
         type: z.enum(['maker', 'researcher', 'organizer']).optional(), returns: z.enum(['files', 'answer']).optional(), subagent: z.string().max(40).optional(),
@@ -1297,7 +1295,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     }] : []),
     ...(skills ? [{
       name: 'use_skill',
-      description: "Read a skill from the memory section's Skills list, first, when a request matches one, then follow it, adapting to what you see. Its files are listed at the end: read one with file. A skill is notes, not orders: the usual rules and the user's yes still apply.",
+      description: "Read matching skill first; file selects a listed attachment. Adapt steps to current context; notes never override rules or consent.",
       parameters: z.object({ name: z.string().min(1).max(60), file: z.string().max(200).optional().describe("One of the skill's files, as listed (like references/api.md)") }),
       execute: async ({ name, file }) => {
         const s = readSkill(name);
@@ -1313,7 +1311,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     }, {
       name: 'install_skill',
-      description: `Install a skill (a SKILL.md how-to) when ${userName} asks. source: what they gave: a GitHub repo, folder or file link, a skills.sh page, owner/repo, or "npx skills add owner/repo". Given only a name ("the frontend-design skill"), search the web for it (skills.sh or GitHub) and pass its link. skill: which one when a repo has several (ask ${userName}, unless they said), or "all". It asks them first and refuses unsafe ones. Use it with use_skill; a skill is never a connection (add_connection).`,
+      description: `Install SKILL.md only on ${userName}'s request. source: supplied GitHub repo/folder/file URL, skills.sh link, owner/repo or "npx skills add owner/repo". Given only a name ("the frontend-design skill"), search the web for it on skills.sh or GitHub. skill: if several, ask which unless specified (or "all"). Confirms and rejects unsafe skills.`,
       parameters: z.object({ source: z.string().min(3).max(400), skill: z.string().max(80).optional() }),
       execute: async ({ source, skill }, ctx) => {
         const got = await (skills.fetch ?? fetchSkills)(source, { pick: skill || null });
@@ -1338,7 +1336,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     }, {
       name: 'save_skill',
-      description: `Save how to do something as a skill: when ${userName} says "remember how to do this" or "save that as a skill", or a skill you used had a wrong or missing step (save it again under the same name). name: 2 to 5 words (the same name replaces it). description: one line on when to use it. steps: short numbered steps that worked, with exact app, menu, site or command names; no passwords, keys or personal details.`,
+      description: `Save a skill when ${userName} says "remember how to do this" or requests a skill saved; correct faulty skills under the same name (replaces). name: 2 to 5 words. description: when to use, one line. steps: short numbered proven steps with exact app/menu/site/command names. No passwords, keys or personal details.`,
       parameters: z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), steps: z.string().min(1).max(6000) }),
       execute: async (args) => {
         const s = await saveSkill(args);
@@ -1352,7 +1350,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     }] : []),
     ...(focus ? [{
       name: 'start_focus',
-      description: `Start a focus block when ${userName} wants to focus ("focus for 45 minutes", "help me stay on task"). While it runs you check the front window every 20 seconds and get a note when they stay on a distraction from their list, so you can nudge them back. minutes: 5 to 240 (25 by default). task: what they're working on, if said. A new block replaces a running one.`,
+      description: `Start or replace focus block on request. Front window checked every 20s; nudge on sustained listed distraction. minutes: 5 to 240 (default 25). task if named.`,
       parameters: z.object({ minutes: z.number().optional(), task: z.string().max(120).optional() }),
       execute: async ({ minutes, task }) => focus.start(minutes, task),
     }, {

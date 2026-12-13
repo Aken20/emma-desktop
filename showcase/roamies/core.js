@@ -626,7 +626,14 @@
     canvas.addEventListener('pointercancel', () => { if (down) down.o.c.mover.dragging = false; down = null; });
 
     let last = performance.now(), skip = false, blank = false, nap = 0, lastSig = '';
-    R.wake = () => { if (nap) { clearTimeout(nap); nap = 0; requestAnimationFrame(frame); } };
+    const goneNow = () => list.length > 0 && list.every(({ c }) => c.gone && !c.mover.dragging);
+    const resume = () => { nap = 0; requestAnimationFrame(frame); };
+    R.wake = () => { if (nap) { clearTimeout(nap); resume(); } };
+    // Keep the old poll cadence for local appearances and cursor changes, without waking the display.
+    const poll = () => {
+      if (goneNow() && pointer.last < last - 100 && list.every(({ c }) => c.agent?.idle)) nap = setTimeout(poll, 100);
+      else resume();
+    };
     const replay = (now, dt) => {
       if (!trail.length) return;
       const at = now - LAG;
@@ -648,10 +655,8 @@
       pointer.x = x; pointer.y = y;
     };
     const frame = (now) => {
-      // Everyone gone: nothing to draw, so the canvas is cleared once and only the bookkeeping (timers,
-      // closing bubbles) ticks, ten times a second, off the display clock. A host message wakes it at once.
-      const gone = list.length > 0 && list.every((o) => o.c.gone && !o.c.mover.dragging);
-      if (gone && blank && now - last < 100) { nap = setTimeout(() => { nap = 0; requestAnimationFrame(frame); }, 100 - (now - last)); return; }
+      const gone = goneNow();
+      if (gone && blank && now - last < 100) { nap = setTimeout(poll, 100 - (now - last)); return; }
       // On a 120 Hz screen only a moving cursor being followed (or a drag) needs every frame; the rest runs at 60.
       const fast = list.some((o) => o.c.mover.dragging || (o.c.mover.drive && now - pointer.last < 150));
       skip = !gone && !skip && now - last < 12 && !fast;
@@ -678,7 +683,7 @@
         }
         c.update(dt, env);
       }
-      if (gone) { nap = setTimeout(() => { nap = 0; requestAnimationFrame(frame); }, 100); return; }
+      if (gone) { nap = setTimeout(poll, 100); return; }
       const order = [...list].sort((a, b) => a.c.mover.y - b.c.mover.y);
       let U = null, sig = '';
       for (const o of order) {
@@ -702,7 +707,7 @@
         }
       }
       // Nothing on screen (drawn natively, or off it): just the bookkeeping, 30 times a second, off the display clock.
-      if (!shown && !list.some((o) => o.c.mover.dragging)) { nap = setTimeout(() => { nap = 0; requestAnimationFrame(frame); }, 33); return; }
+      if (!shown && !list.some((o) => o.c.mover.dragging)) { nap = setTimeout(resume, 33); return; }
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);

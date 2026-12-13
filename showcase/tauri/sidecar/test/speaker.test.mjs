@@ -83,6 +83,12 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   assert.equal(out.length, n, 'nothing from the stopped reply');
   b.say('New.'); assert.deepEqual(made[1].said, ['New.']);
 }
+{ // A stalled request can abort before the first audio chunk, without calling stop().
+  const { sp, out } = setup();
+  sp.setKey('k');
+  const r = sp.start(); r.abort(); r.abort(); made[0].onEnd();
+  assert.deepEqual(out.filter(m => m.end), [{ kind: 'speech', id: r.id, end: true }]);
+}
 { // stop() (Stop, barge-in): aborts and tells the overlay to go quiet.
   const { sp, out } = setup();
   sp.setKey('k');
@@ -356,6 +362,8 @@ console.log('bundled beats: passed');
   assert.equal(problems.length, 1);
 
   // Stop (and barge-in) aborts the local voice and quiets the overlay; a new reply aborts the old one.
+  const stalled = sp.start(); stalled.abort();
+  assert.deepEqual(out.at(-1), { kind: 'speech', id: stalled.id, end: true });
   const r4 = sp.start(); r4.say('Long one.');
   sp.stop();
   assert.ok(local.at(-1).aborted); assert.deepEqual(out.at(-1), { kind: 'speech', stop: true });
