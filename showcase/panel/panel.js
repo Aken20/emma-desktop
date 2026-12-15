@@ -713,7 +713,7 @@
           : p.method === 'oauth' ? (p.key ? el('span', { className: 'links' }, signIn(p), addKey(p)) : signIn(p))
           : addKey(p)),
       p.method === 'key' || p.key ? keyForm(p.id, p.label, (key, kind) => send({ type: 'panel_key', provider: p.id, kind, key }), p.kinds) : null)),
-    { label: 'Accounts', pin: accounts.findIndex((p) => p.id === ui.key) });
+    { label: 'Accounts', pin: accounts.findIndex((p) => (p.server ? `models-${p.id}` : p.id) === ui.key) });
     // Tabs, so each part fits the window: the model you talk to, hybrid models, subagents, backups and the accounts. The
     // middle three need a signed-in account; with none, the page opens on Accounts.
     const hybrid = hybridGroup(), crew = subagentGroup(), backups = fallbackGroup();
@@ -795,13 +795,28 @@
   // Model menu (not running, or none can see images). Ollama and LM Studio disconnect; added ones are removed.
   function serverRow(x) {
     const remove = armed(x.custom ? 'Remove' : 'Disconnect', 'Confirm', `local:remove:${x.id}`, `local:remove:${x.id}`, `${x.custom ? 'Remove' : 'Disconnect'} ${x.label}`);
-    return el('li', { className: 'acct' },
+    const key = `models-${x.id}`, editing = ui.key === key;
+    const action = editing ? 'Cancel' : x.models?.length ? 'Edit models' : 'Add model';
+    const models = x.custom && x.on ? link(action, () => toggleKey(key), { k: `addkey:${key}`, aria: `${action} for ${x.label}` }) : null;
+    return el('li', { className: `acct${editing ? ' open' : ''}` },
       el('div', { className: 'setting' },
         // An added server's address is in its name's tooltip, so every row stays one line.
         el('span', { className: 'acct-name' }, el('span', { className: 'acct-label', 'data-tip': x.baseUrl ?? null, tabIndex: x.baseUrl ? 0 : null, 'aria-describedby': x.baseUrl ? `addr-${x.id}` : null }, x.label, x.baseUrl ? el('span', { className: 'sr-only', id: `addr-${x.id}`, textContent: x.baseUrl }) : null),
           x.on ? el('span', { className: 'led on', role: 'img', 'aria-label': 'Connected', 'data-tip': 'Connected' }) : null),
-        el('span', { className: 'row-btns' }, x.on ? remove : x.custom ? el('span', { className: 'links' }, connect(x), remove) : connect(x))),
-      x.note ? el('p', { className: 'empty note', textContent: x.note }) : null);
+        el('span', { className: 'row-btns' }, x.custom ? el('span', { className: 'links' }, models ?? connect(x), editing ? null : remove) : x.on ? remove : connect(x))),
+      editing ? modelsForm(x, key) : x.note ? el('p', { className: 'empty note', textContent: x.note }) : null);
+  }
+  function modelsForm(x, key) {
+    const input = el('input', { type: 'text', id: `key-${key}`, value: (x.models ?? []).join(', '), autocomplete: 'off',
+      placeholder: 'glm-4.5-flash', 'aria-label': `Extra model IDs for ${x.label}`, 'aria-describedby': `hint-${key}` });
+    const save = () => { send({ type: 'panel_local_models', id: x.id, models: input.value }); closeKey(); };
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) save();
+      else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); }
+    });
+    return el('div', { className: 'addserver', 'data-anim': `key-${key}` },
+      el('div', { className: 'keyform' }, el('span', { className: 'px field' }, input), btn('Save', save, { k: `save:${key}` })),
+      el('p', { className: 'why wrap', id: `hint-${key}`, textContent: `Separate unlisted model IDs with commas. Leave blank to remove them.${x.images ? '' : ' Text-only models are for subagents.'}` }));
   }
   // Any other OpenAI-compatible server (llama.cpp, vLLM, oMLX…): a name, its address, a key if it needs one, and
   // whether its models can see images (most servers don't say). Saved once it answers; the sidecar says if it didn't.
@@ -1285,7 +1300,7 @@
     } else pane.replaceChildren(...(paged ? [scroller, footer].filter(Boolean) : content));
     keepGone();
     fit();
-    if (draft && ui.key) {
+    if (draft != null && ui.key) {
       const input = pane.querySelector(`#key-${CSS.escape(ui.key)}`);
       if (input) input.value = draft;
     }
@@ -1577,6 +1592,12 @@
     setTimeout(() => window.__panel({ kind: 'state', state: s }), 0);
     return async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
+      if (args.msg?.type === 'panel_local_models') {
+        const server = s.localServers.find(x => x.custom && x.id === args.msg.id);
+        if (server) server.models = [...new Set(args.msg.models.split(',').map(id => id.trim()).filter(Boolean))];
+        setTimeout(() => window.__panel({ kind: 'state', state: s }), 120);
+        return;
+      }
       if (args.msg?.type === 'panel_ask') {
         const { text, id } = args.msg;
         const error = q.has('fail') ? 'Could not send your question. Try again.' : null;

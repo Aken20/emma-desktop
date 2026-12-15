@@ -1,6 +1,7 @@
 // Live conversation: what starts and ends it, and what the model is told. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import { LIVE_WAIT, liveLine, saysGoodbye, wantsLive } from '../live.mjs';
 
 for (const t of ["Let's talk", "let’s talk about my week", 'Live mode', 'Okay, start a conversation', 'Talk to me', 'can we chat?', "Hey, let's have a chat"]) assert.ok(wantsLive(t), `starts: ${t}`);
@@ -31,6 +32,18 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.match(side, /if \(notReady\) \{ endLive\('not ready'\)/, 'a request that cannot run ends it');
   assert.match(side, /Date\.now\(\) - live\.last > LIVE_IDLE\) endLive\('idle'\)/, 'and so does a minute of nothing');
   assert.match(side, /if \(busy \|\| voiceBusy \|\| saidPending\) live\.last = Date\.now\(\)/, 'a reply still being said is not nothing going on');
+  const ready = [side.match(/const voiceConfig = [\s\S]*?\n};/)[0], side.match(/const micPick = [\s\S]*?\n}/)[0]].join('\n');
+  for (const wakeHeld of [true, false]) {
+    const sent = [];
+    vm.runInNewContext(`${ready}\nonVoice({ type: 'voice_ready' })`, {
+      config: { voice: true, wakeWord: true, wakeName: 'Jarvis', mic: 'USB' }, WAKE_OK: true, VOICE_OK: true,
+      NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld, send: m => sent.push(m),
+    });
+    assert.deepEqual(sent.map(m => m.type), [...(wakeHeld ? ['wake_hold'] : []), 'voice_mic', 'voice_config', 'pill']);
+    assert.equal(sent.find(m => m.type === 'voice_mic').id, 'USB');
+    const settings = sent.find(m => m.type === 'voice_config');
+    assert.ok(settings.enabled && settings.wake && settings.wakeName === 'Jarvis');
+  }
   const panel = rd('../../../panel/panel.js');
   assert.match(panel, /toggle\('Live conversation', needs\(v\.wake \? 'Say the wake word/, 'the wake word is offered wherever there is one, not only on a Mac');
   assert.match(rust, /"type": "voice_state", "state": msg\.get\("state"\), "mode": msg\.get\("mode"\)/, 'the bridge passes the listen mode on');

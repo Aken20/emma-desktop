@@ -59,7 +59,7 @@ import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
 import { openAuth, claudeLoginUrl, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
-import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, toggleLocalThinking, withWindow } from './local.mjs';
+import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, setAddedModels, syncLocal as syncServers, toggleLocalThinking, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
 import { detailsText, explain } from './errors.mjs';
 import { aboutRoamies } from './about.mjs';
@@ -497,6 +497,27 @@ async function addServer({ label, baseUrl, key, images }) {
   logLine('local_server', { kind: 'add', models: r.models.length, all: r.all });
   await refreshAuth(); ensureModel(); menu();
   panelNote(connectedNote(s, r), !r.models.length);
+}
+async function setServerModels(id, text) {
+  if (!storedKeys.has(`local:${id}`)) return panelNote('Connect the server first.', true);
+  const previous = servers().find(x => x.id === id && x.custom);
+  if (!previous) return panelNote('Connect the server first.', true);
+  const result = setAddedModels(config.localServers, id, text);
+  if (result.error) return panelNote(result.error, true);
+  const s = servers().find(x => x.id === id && x.custom);
+  saveConfig();
+  const r = await connectLocal(auth, s, { windows: local.windows }).catch(() => ({ ok: false, models: [], all: 0 }));
+  // Let syncSession save the active reply before changing its model.
+  if (busy) await running;
+  if (!servers().some(x => x.id === id && x.baseUrl === s.baseUrl)) return;
+  local.status.set(id, r);
+  const raw = parseLocalModelId(config.model ?? '')?.rawId;
+  const removed = previous.models?.includes(raw) && !result.models.includes(raw);
+  if ((r.ok || removed) && config.provider === 'local' && serverFor([s], config.model) && !getModel(config.model)) {
+    config.provider = null; config.model = null; saveConfig();
+  }
+  agentStale = true; ensureModel(); menu();
+  panelNote(r.ok ? connectedNote(s, r) : `Saved. ${downNote(s, r.reason)}`, !r.ok);
 }
 async function removeServer(id) {
   const s = servers().find((x) => x.id === id);
@@ -2407,7 +2428,7 @@ function panelState() {
     // The Model page's local rows: each server, connected or not, and why its models aren't in the menu.
     localServers: servers().map((x) => {
       const on = storedKeys.has(`local:${x.id}`), r = local.status.get(x.id);
-      return { id: x.id, label: x.label, custom: !!x.custom, baseUrl: x.custom ? x.baseUrl : null, images: !!x.supportsImages, on,
+      return { id: x.id, label: x.label, custom: !!x.custom, baseUrl: x.custom ? x.baseUrl : null, images: !!x.supportsImages, models: x.models, on,
         note: !on || !r ? '' : !r.ok ? downNote(x, r.reason) : r.models.length ? '' : noModelsNote(x, r.all, true) };
     }),
     loggingIn,
@@ -2510,7 +2531,12 @@ function onVoice(m) {
     onSpoken(m.text.trim(), m.area);
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
-  else if (m.type === 'voice_ready') micPick();
+  else if (m.type === 'voice_ready') {
+    // A respawned helper has forgotten the wake phrase and any pause while we're speaking.
+    if (WAKE_OK && wakeHeld) send({ type: 'wake_hold', on: true });
+    micPick();
+    voiceConfig();
+  }
   else if (m.type === 'voice_mics') { mics = cleanMics(m); panel(); }
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
   else if (m.type === 'voice_error') {
@@ -2751,7 +2777,7 @@ async function onMenu(id, via) {
     const [, what, name] = id.split(':');
     if (!mcp.has(name)) return;
     const done = what === 'remove' ? mcp.remove(name).then(() => panelNote(`Removed ${name}.`))
-      : what === 'login' ? (say(`Opening ${name}'s sign-in in your browser.`, 'happy'), mcp.login(name, (u) => openUrl(u)).then(() => say(`${name} is connected.`, 'happy')))
+      : what === 'login' ? mcp.login(name, u => { say(`Opening ${name}'s sign-in in your browser.`, 'happy'); openUrl(u); }, ask).then(() => say(`${name} is connected.`, 'happy'))
         : mcp.setEnabled(name, what === 'on');
     panel();
     await done.catch((e) => { logLine('mcp_panel', { what, error: String(e?.message ?? e).slice(0, 160) }); if (what === 'login') say(`${name}'s sign-in didn't finish: ${e.message}`, 'concerned'); else panelNote(`${name}: ${e.message}`, true); });
@@ -3064,6 +3090,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       .catch((e) => { const p = problem('key', e, { store: KEY_STORE }); panelNote(p.text, true, p); });
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
+  } else if (m.type === 'panel_local_models' && typeof m.id === 'string') {
+    setServerModels(m.id, m.models).catch(() => panelNote('Could not refresh the models. Try again.', true));
   } else if (m.type === 'panel_fishvoice' && typeof m.id === 'string') setFishVoice(m.id.slice(0, 300));
   else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }

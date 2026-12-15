@@ -9,9 +9,45 @@
 //                        {"type":"ptr","x":..,"y":..,"t":..} | {"type":"quit"}
 // stdout (to the app):   {"type":"sidecar_send","msg":{...}}
 
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, Default)]
+struct Layout {
+    screen: [i32; 4],
+    work: [i32; 4],
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Layout {
+    fn safe_js(self) -> String {
+        let [ox, oy, w, h] = self.screen;
+        let [x, y, width, height] = self.work;
+        let (left, top) = ((x - ox).max(0), (y - oy).max(0));
+        let (right, bottom) = ((ox + w - x - width).max(0), (oy + h - y - height).max(0));
+        format!("window.__roamieSafe&&__roamieSafe({{ox:{ox},oy:{oy},left:{left},top:{top},right:{right},bottom:{bottom}}})")
+    }
+
+    fn local(self, x: f64, y: f64) -> (f64, f64) {
+        (x - self.screen[0] as f64, y - self.screen[1] as f64)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn pointer_and_drawings_share_the_layer_origin() {
+    let layer = Layout { screen: [1440, 1440, 2560, 1440], work: [1440, 1472, 2560, 1408] };
+    assert_eq!(layer.local(1452.0, 1478.0), (12.0, 38.0));
+    assert!(layer.safe_js().contains("ox:1440,oy:1440,left:0,top:32,right:0,bottom:0"));
+    let left = Layout { screen: [-1280, 56, 1280, 1024], work: [-1260, 56, 1260, 984] };
+    assert_eq!(left.local(-1200.0, 100.0), (80.0, 44.0));
+    assert!(left.safe_js().contains("ox:-1280,oy:56,left:20,top:0,right:0,bottom:40"));
+}
+
 #[cfg(target_os = "linux")]
 mod imp {
+    use super::Layout;
+    use std::cell::Cell;
     use std::io::{BufRead, Write};
+    use std::rc::Rc;
     use std::sync::mpsc;
 
     use gtk::prelude::*;
@@ -158,11 +194,19 @@ mod imp {
             settings.set_allow_file_access_from_file_urls(false);
             settings.set_allow_universal_access_from_file_urls(false);
         }
-        web.connect_load_changed(|_, event| {
+        let layout = Rc::new(Cell::new(Layout::default()));
+        let current = layout.clone();
+        let layer = win.clone();
+        web.connect_load_changed(move |web, event| {
             if event == webkit2gtk::LoadEvent::Finished {
                 eprintln!("[roamies-overlay] page loaded");
+                update_layout(&layer, web, &current);
             }
         });
+        if let Some(screen) = WidgetExt::screen(&win) {
+            let (layer, view, current) = (win.clone(), web.clone(), layout.clone());
+            screen.connect_monitors_changed(move |_| update_layout(&layer, &view, &current));
+        }
         web.connect_load_failed(|_, _event, uri, err| {
             eprintln!("[roamies-overlay] couldn't load {uri}: {err}");
             false
@@ -314,6 +358,7 @@ mod imp {
                         let x = value.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
                         let y = value.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
                         let t = value.get("t").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let (x, y) = layout.get().local(x, y);
                         let js = format!("window.__roamiePtr&&__roamiePtr({x},{y},{t})");
                         let _ = web3.evaluate_javascript(
                             &js,
@@ -335,6 +380,11 @@ mod imp {
             use x11rb::connection::Connection;
             use x11rb::protocol::xproto::ConnectionExt;
             let root = conn.setup().roots[screen_num].root;
+            if let Some(p) = conn.query_pointer(root).ok().and_then(|c| c.reply().ok()) {
+                if let Some(m) = win.display().monitor_at_point(p.root_x.into(), p.root_y.into()) {
+                    win.set_monitor(&m);
+                }
+            }
             std::thread::spawn(move || loop {
                 if let Ok(cookie) = conn.query_pointer(root) {
                     if let Ok(p) = cookie.reply() {
@@ -355,6 +405,15 @@ mod imp {
         win.show_all();
 
         gtk::main();
+    }
+
+    fn update_layout(win: &gtk::Window, web: &webkit2gtk::WebView, current: &Cell<Layout>) {
+        let Some(monitor) = win.monitor().or_else(|| win.display().monitor_at_window(&win.window()?)) else { return };
+        // GDK already reports Wayland geometry in logical pixels, like the page.
+        let rect = |r: gtk::gdk::Rectangle| [r.x(), r.y(), r.width(), r.height()];
+        let layout = Layout { screen: rect(monitor.geometry()), work: rect(monitor.workarea()) };
+        current.set(layout);
+        let _ = web.evaluate_javascript(&layout.safe_js(), None, None, None::<&gtk::gio::Cancellable>, |_| {});
     }
 
     fn apply_shape(window: &gtk::Window, flat: &[f64]) {

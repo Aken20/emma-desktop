@@ -198,3 +198,8 @@ assert.match(detailsText(undefined), /^Roamies error \? \(\?\)/, 'nothing to rep
 
 console.log('errors tests: passed');
 
+
+for (const message of ['Unknown Model, please check the model code.', 'Model Not Exist', 'abc is not a valid model ID']) {
+  assert.equal(explain('reply', message).code, 'E26');
+}
+assert.notEqual(explain('reply', 'Unknown account').code, 'E26');

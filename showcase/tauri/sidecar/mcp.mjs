@@ -3,17 +3,45 @@
 // and tokens in env or headers live in the secret store (secrets.mjs), never in the file. The client is gg's
 // (@kenkaiiii/gg-engine), which also screens tool descriptions (McpToolGuard) and handles OAuth sign-in.
 // Every call still goes through safety.mjs (checkMcpServer to add, checkMcpCall to use) in tools.mjs.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { MCPClientManager } from '@kenkaiiii/gg-engine';
-import { BLOCK, MCP_NAME, checkMcpServer } from './safety.mjs';
+import { getAppPaths } from '@kenkaiiii/gg-core';
+import { MCPClientManager, McpOAuthStore } from '@kenkaiiii/gg-engine';
+import { BLOCK, MCP_NAME, checkLink, checkMcpServer, isYes as accepted } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
 export const SECRET_MARK = '@roamies-secret'; // an env or header value kept in the secret store
 const PREFIX = (server) => `mcp__${server}__`;
+
+const GMAIL = 'https://gmailmcp.googleapis.com/mcp/v1';
+const READ_MAIL = 'https://www.googleapis.com/auth/gmail.readonly';
+const DESKTOP_SETUP = 'https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true';
+const GMAIL_FAILED = 'Gmail sign-in failed. Check your personal Desktop app client and try again.';
+const gmail = e => e.url === GMAIL && !e.command;
+const validClient = o => typeof o?.clientId === 'string' && /^[\w-]{1,256}\.apps\.googleusercontent\.com$/.test(o.clientId)
+  && typeof o.clientSecret === 'string' && /^[\w.-]{1,300}$/.test(o.clientSecret);
+// gg-engine keys its OAuth sessions by server name. Never share one with a user-named server, even after removal.
+const sessionName = (name, e) => gmail(e) && /^[a-f0-9]{24}$/.test(e.oauth?.session) ? `gmail.${e.oauth.session}` : name;
+
+async function askGmail(name, ask, openUrl, signal) {
+  const consent = `Connect ${name} to ${GMAIL} for read-only access? Open Google Cloud desktop setup?`;
+  if (!ask || signal?.aborted || !accepted(await ask({ placeholder: consent, choices: ['Allow', "Don't allow"], always: true }, signal))) throw new Error('Gmail setup cancelled.');
+  if (signal?.aborted || checkLink(DESKTOP_SETUP).level === BLOCK) throw new Error('Gmail setup cancelled.');
+  openUrl(DESKTOP_SETUP);
+  const field = async (prompt) => {
+    if (signal?.aborted) throw new Error('Gmail setup cancelled.');
+    const value = await ask({ prompt, mask: true }, signal);
+    if (!value?.trim() || signal?.aborted) throw new Error('Gmail setup cancelled.');
+    return value.trim();
+  };
+  const clientId = await field('In Google Cloud, choose a project, Desktop app and AI agent. Paste the Client ID here, not in chat.');
+  const clientSecret = await field('Paste the Google Client Secret here. Both values stay in your system key store.');
+  if (!validClient({ clientId, clientSecret })) throw new Error('Check the Google Desktop app Client ID and Client Secret.');
+  return { clientId, clientSecret };
+}
 
 /** Where other apps keep their MCP lists: GG Coder's, and Claude Desktop's. */
 export function importPaths({ home = os.homedir(), platform = process.platform, env = process.env } = {}) {
@@ -45,8 +73,17 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   const write = (j) => writeJson(file, j, { backup: true });
   const secretName = (server, key) => `mcp-${createHash('sha256').update(`${server}\0${key}`).digest('hex').slice(0, 16)}`;
 
+  const gmailKey = (name, e) => secretName(name, sessionName(name, e));
+  const gmailConfig = (name, e, client) => ({ name: sessionName(name, e), url: GMAIL, enabled: true,
+    oauth: { clientId: client.clientId, clientSecret: client.clientSecret, scope: READ_MAIL } });
   // The entry with its kept secrets filled in; `missing` names the ones the store doesn't have.
   async function resolved(name, entry) {
+    if (gmail(entry) && sessionName(name, entry) !== name) {
+      let client;
+      try { client = JSON.parse(await secrets.get(gmailKey(name, entry))); } catch {}
+      if (!validClient(client)) return { missing: ['Google Desktop app client'] };
+      return { cfg: gmailConfig(name, entry, client), missing: [] };
+    }
     const cfg = toConfig(name, entry), missing = [];
     for (const field of ['env', 'headers']) {
       for (const [k, v] of Object.entries(cfg[field] ?? {})) {
@@ -57,12 +94,31 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     }
     return { cfg, missing };
   }
+  function currentGmail(name, entry) {
+    const saved = read().mcpServers[name];
+    return saved && gmail(saved) && saved.enabled !== false && sessionName(name, saved) === sessionName(name, entry);
+  }
   async function connect(name, entry) {
     const m = await getManager();
-    if (live.has(name)) await m.disconnect(name).catch(() => {});
+    if (live.has(name)) await m.disconnect(sessionName(name, entry)).catch(() => {});
     if (entry.enabled === false) { live.delete(name); return null; }
     const { cfg, missing } = await resolved(name, entry);
+    if (gmail(entry) && !currentGmail(name, entry)) return null;
+    if (gmail(entry) && (missing.length || (!entry.headers && !cfg.oauth))) {
+      live.set(name, { ok: false, tools: [], requiresAuth: true, error: 'Set up Google sign-in.' });
+      return live.get(name);
+    }
     if (missing.length) { live.set(name, { ok: false, tools: [], needsKey: missing, error: `needs ${missing.join(', ')}` }); return live.get(name); }
+    if (gmail(entry)) {
+      const r = await connectGmail(m, name, cfg);
+      if (!currentGmail(name, entry)) {
+        await m.disconnect(cfg.name).catch(() => {});
+        return null;
+      }
+      live.set(name, r);
+      log('mcp_connect', { name, ok: r.ok, tools: r.tools.length });
+      return r;
+    }
     const [r] = await m.connectAllDetailed([cfg]);
     live.set(name, { ok: !!r?.ok, tools: r?.tools ?? [], error: r?.error ?? null, requiresAuth: !!r?.requiresAuth });
     log('mcp_connect', { name, ok: !!r?.ok, tools: r?.toolCount ?? 0, error: r?.error ? String(r.error).slice(0, 160) : null });
@@ -77,19 +133,101 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     return started;
   }
 
+  // Never relay a Google or manager error: it can contain the full authorization URL or client credentials.
+  async function connectGmail(m, name, cfg) {
+    try {
+      const [r] = await m.connectAllDetailed([cfg]);
+      if (r?.ok) return { ok: true, tools: (r.tools ?? []).map(t => ({ ...t, name: t.name.replace(PREFIX(cfg.name), PREFIX(name)) })) };
+    } catch {}
+    return { ok: false, tools: [], requiresAuth: true, error: GMAIL_FAILED };
+  }
+  async function loginGmail(m, cfg, onUrl) {
+    try {
+      const result = await m.login(cfg, link => {
+        const url = new URL(link);
+        if (link.includes(cfg.oauth.clientSecret) || checkLink(link).level === BLOCK || url.origin !== 'https://accounts.google.com' || url.searchParams.has('client_secret')) throw new Error(GMAIL_FAILED);
+        url.searchParams.set('scope', READ_MAIL);
+        onUrl(url.href);
+      });
+      if (result.ok) return;
+    } catch {}
+    throw new Error(GMAIL_FAILED);
+  }
+  async function forgetGmail(name, entry) {
+    const session = sessionName(name, entry);
+    if (session === name) return;
+    await mgr?.disconnect(session).catch(() => {});
+    // gg-engine treats read and write errors as an empty store. Verify against the file itself.
+    const file = getAppPaths().mcpAuthFile;
+    const present = () => {
+      try { return Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')).servers, session); }
+      catch (err) { if (err.code === 'ENOENT') return false; throw err; }
+    };
+    if (present()) {
+      await new McpOAuthStore(file).clear(session);
+      if (present()) throw new Error('Could not clear the Gmail sign-in.');
+    }
+    await secrets.delete(gmailKey(name, entry));
+  }
+  // Stage a fresh session; the old entry remains usable until sign-in, connection and both writes succeed.
+  async function setupGmail(name, oauth, onUrl, previous, signal) {
+    const session = randomBytes(12).toString('hex');
+    const entry = { url: GMAIL, enabled: true, oauth: { session, clientId: SECRET_MARK, clientSecret: SECRET_MARK, scope: READ_MAIL } };
+    if (!validClient(oauth)) throw new Error(GMAIL_FAILED);
+    await ready();
+    const m = await getManager(), cfg = gmailConfig(name, entry, oauth);
+    let problem = GMAIL_FAILED;
+    try {
+      signal?.throwIfAborted();
+      const p = await probe({ name, url: GMAIL, oauth: { ...oauth, session } });
+      if (!p.ok && !p.requiresAuth) throw new Error(GMAIL_FAILED);
+      signal?.throwIfAborted();
+      await loginGmail(m, cfg, onUrl);
+      signal?.throwIfAborted();
+      const result = await connectGmail(m, name, cfg);
+      if (!result.ok) throw new Error(GMAIL_FAILED);
+      signal?.throwIfAborted();
+      problem = 'Could not save the Gmail connection. Check your system key store and try again.';
+      await secrets.set(gmailKey(name, entry), JSON.stringify({ clientId: oauth.clientId, clientSecret: oauth.clientSecret }));
+      const j = read();
+      signal?.throwIfAborted();
+      if (JSON.stringify(j.mcpServers[name]) !== JSON.stringify(previous)) throw new Error(problem);
+      j.mcpServers[name] = entry;
+      await write(j);
+      if (!currentGmail(name, entry)) throw new Error(problem);
+      live.set(name, result);
+      if (previous) {
+        await forgetGmail(name, previous).catch(() => {});
+        await forgetKeys(name, previous);
+      }
+      return result;
+    } catch {
+      await forgetGmail(name, entry).catch(() => {});
+      throw new Error(signal?.aborted ? 'Gmail setup cancelled.' : problem);
+    }
+  }
+
   /** Checks a new server works (and lists its tools) without keeping it: { ok, toolCount, error, requiresAuth }. */
-  async function probe({ name, command, args, url, env = {}, headers = {} }) {
+  async function probe({ name, command, args, url, env = {}, headers = {}, oauth }) {
     const v = checkMcpServer({ name, command, args, url });
     if (v.level === BLOCK) throw new Error(v.reason);
     const m = await getManager();
+    if (url === GMAIL && oauth) {
+      if (!validClient(oauth)) throw new Error(GMAIL_FAILED);
+      try {
+        const r = await m.probe(gmailConfig(name, { url, oauth }, oauth));
+        return { ok: !!r.ok, toolCount: r.toolCount ?? 0, requiresAuth: !!r.requiresAuth, error: r.ok ? null : GMAIL_FAILED };
+      } catch { throw new Error(GMAIL_FAILED); }
+    }
     const r = await m.probe(toConfig(name, { command, args, url, env, headers }));
     return { ok: !!r.ok, toolCount: r.toolCount ?? 0, error: r.error ?? null, requiresAuth: !!r.requiresAuth };
   }
 
   /** Saves a server (its secret values to the store) and connects it. secretEnv / secretHeaders: values to keep secret. */
-  async function add({ name, command, args = [], url, env = {}, headers = {}, secretEnv = {}, secretHeaders = {}, transport }) {
+  async function add({ name, command, args = [], url, env = {}, headers = {}, secretEnv = {}, secretHeaders = {}, transport, oauth, onUrl, signal }) {
     const v = checkMcpServer({ name, command, args, url });
     if (v.level === BLOCK) throw new Error(v.reason);
+    if (url === GMAIL && oauth) return setupGmail(name, oauth, onUrl, undefined, signal);
     const entry = { ...(url ? { url, ...(transport ? { type: transport } : {}) } : { command, args: args.map(String) }), enabled: true };
     const e = { ...env }, h = { ...headers };
     for (const [k, val] of Object.entries(secretEnv)) { await secrets.set(secretName(name, `env:${k}`), String(val)); e[k] = SECRET_MARK; }
@@ -103,12 +241,18 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     return connect(name, entry);
   }
 
+  async function forgetKeys(name, entry) {
+    for (const field of ['env', 'headers']) for (const [k, v] of Object.entries(entry[field] ?? {})) if (v === SECRET_MARK) await secrets.delete(secretName(name, `${field}:${k}`)).catch(() => {});
+  }
+
   async function remove(name) {
     const j = read(), e = j.mcpServers[name];
     if (!e) return false;
-    if (mgr) await mgr.disconnect(name).catch(() => {});
+    if (sessionName(name, e) !== name) {
+      await forgetGmail(name, e).catch(() => { throw new Error('Could not remove Gmail credentials. Try again.'); });
+    } else if (mgr) await mgr.disconnect(name).catch(() => {});
     live.delete(name);
-    for (const field of ['env', 'headers']) for (const [k, v] of Object.entries(e[field] ?? {})) if (v === SECRET_MARK) await secrets.delete(secretName(name, `${field}:${k}`)).catch(() => {});
+    await forgetKeys(name, e);
     delete j.mcpServers[name];
     await write(j);
     return true;
@@ -119,16 +263,28 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     if (!e) return null;
     e.enabled = !!on;
     await write(j);
-    if (!on) { if (mgr) await mgr.disconnect(name).catch(() => {}); live.delete(name); return null; }
+    if (!on) { if (mgr) await mgr.disconnect(sessionName(name, e)).catch(() => {}); live.delete(name); return null; }
     await ready();
     return connect(name, e);
   }
 
   /** OAuth sign-in for a remote server: the browser opens at onUrl; then it's connected again. */
-  async function login(name, onUrl) {
+  async function login(name, onUrl, ask) {
     const e = read().mcpServers[name];
     if (!e) throw new Error(`No connection called ${name}.`);
     if (!e.url) throw new Error(`${name} runs on this computer, so it has no sign-in.`);
+    if (gmail(e)) {
+      if (e.enabled === false || checkMcpServer({ name, url: e.url }).level === BLOCK) throw new Error('Enable a valid Gmail connection first.');
+      const { cfg } = await resolved(name, e);
+      if (cfg && sessionName(name, e) !== name) {
+        await loginGmail(await getManager(), cfg, onUrl);
+        if (!currentGmail(name, e)) throw new Error(GMAIL_FAILED);
+        const result = await connect(name, e);
+        if (!result?.ok) throw new Error(GMAIL_FAILED);
+        return result;
+      }
+      return setupGmail(name, await askGmail(name, ask, onUrl), onUrl, e);
+    }
     const { cfg } = await resolved(name, e);
     const r = await (await getManager()).login(cfg, onUrl);
     if (!r.ok) throw new Error(r.error || 'Sign-in didn\'t finish.');
@@ -153,7 +309,9 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   async function tools(server, query = '') {
     await ready();
     const l = live.get(server);
-    if (!read().mcpServers[server]) throw new Error(`No connection called ${server}.`);
+    const entry = read().mcpServers[server];
+    if (!entry) throw new Error(`No connection called ${server}.`);
+    if (entry.enabled === false) throw new Error(`${server} isn't connected.`);
     if (!l?.ok) throw new Error(`${server} isn't connected${l?.error ? `: ${l.error}` : ''}.`);
     const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
     return l.tools.map((t) => ({ name: t.name.startsWith(PREFIX(server)) ? t.name.slice(PREFIX(server).length) : t.name, description: t.description ?? '', schema: t.rawInputSchema ?? null, annotations: t.annotations ?? null }))
@@ -162,6 +320,8 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   /** The live tool to call, or an Error saying what's wrong. */
   async function tool(server, name) {
     await ready();
+    const entry = read().mcpServers[server];
+    if (!entry || entry.enabled === false) throw new Error(`${server} isn't connected.`);
     const l = live.get(server);
     if (!l?.ok) throw new Error(`${server} isn't connected${l?.error ? `: ${l.error}` : ''}.`);
     const t = l.tools.find((x) => x.name === `${PREFIX(server)}${name}` || x.name === name);
@@ -205,7 +365,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
   return [
     {
       name: 'add_connection',
-      description: `On ${userName}'s request, search the web for "<service> MCP server", prefer the service's own remote https address and follow its docs. name: short id (letters, digits, - or _). Remote url or local command + args (npx, uvx, docker). env_keys: environment names; header_keys: headers (Authorization with bearer:true for Bearer). Never ask for a key in your reply or include one here: tool collects secrets securely, confirms exact command/address, tests and opens browser sign-in as needed. import_from: "gg" or "claude-desktop" lists servers; include name to copy one.`,
+      description: `On ${userName}'s request, search the web for "<service> MCP server", prefer the service's own remote https address and follow its docs. name: short id (letters, digits, - or _). For Gmail use ${GMAIL} alone (read-only); Google Cloud setup and both private fields are handled here. Remote url or local command + args (npx, uvx, docker). env_keys: environment names; header_keys: headers (Authorization with bearer:true for Bearer). Never ask for a key in your reply or include one here: tool collects secrets securely, confirms exact command/address, tests and opens browser sign-in as needed. import_from: "gg" or "claude-desktop" lists servers; include name to copy one.`,
       parameters: z.object({
         name: z.string().max(32).optional(), url: z.string().max(500).optional(), command: z.string().max(200).optional(), args: z.array(z.string().max(500)).max(30).optional(),
         env_keys: z.array(z.string().max(60)).max(8).optional(), header_keys: z.array(z.string().max(60)).max(4).optional(), bearer: z.boolean().optional(),
@@ -230,6 +390,11 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         const v = checkMcpServer({ name, command, args, url });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
         if (command && !allowActions()) throw new Error(`A server that runs on this computer is a command, and commands are switched off. Tell ${userName} to turn on "Allow File Edits & Commands" if they want it, or use the service's remote address if it has one.`);
+        if (url === GMAIL) {
+          const oauth = await askGmail(name, ask, openUrl, ctx?.signal);
+          const r = await mcp.add({ name, url, oauth, onUrl: openUrl, signal: ctx?.signal });
+          return `Connected ${name} for read-only Gmail access: ${r.tools.length} tools. Use connection_tools to see them.`;
+        }
         // Always asked, even with Allow prompts skipped: a server runs code or reaches a service for them from now on.
         if (!(await confirm(`Connect ${name}? ${v.reason}`, ctx, true))) throw new Error(`${userName} said no, so ${name} wasn't added.`);
         for (const k of envKeys) if (!(k in secretEnv)) secretEnv[k] = await askKey(k, name, ctx);

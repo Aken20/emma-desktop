@@ -1,6 +1,20 @@
 {
   "updates": [
     {
+      "version": "0.1.64",
+      "date": "2026-12-15",
+      "items": [
+        { "kind": "new", "title": "Read Gmail with me", "text": "Ask me to connect Gmail. I'll guide you through Google's setup for read access only." },
+        { "kind": "new", "title": "Add unlisted models", "text": "If your server leaves a model off my list, use Add model in Accounts to type its ID." },
+        { "kind": "fixed", "title": "Shorter spoken links", "text": "I say a link's name and skip long web addresses and file paths when I speak." },
+        { "kind": "improved", "title": "Less repeat work for ChatGPT", "text": "I help ChatGPT reuse earlier parts of our chat instead of reading them all over again." },
+        { "kind": "fixed", "title": "Linux menus stay open", "text": "I keep my panel open when you pick an option from a dropdown on Linux." },
+        { "kind": "fixed", "title": "Better aim on extra screens", "text": "I line up my pointer and drawings on Wayland when your screens sit side by side." },
+        { "kind": "fixed", "title": "Hearing my wake word", "text": "On Windows and Linux, I listen again if background noise sounds like speech." },
+        { "kind": "fixed", "title": "Your mic after a restart", "text": "I restore your mic and wake word settings if my voice helper restarts." }
+      ]
+    },
+    {
       "version": "0.1.63",
       "date": "2026-12-13",
       "items": [
@@ -512,13 +526,6 @@
       "items": [
         { "kind": "fixed", "title": "No more reading out code", "text": "After a restart, Roamies sometimes read its own tool calls aloud. Not anymore." },
         { "kind": "fixed", "title": "Web answers in the right spot", "text": "Web answer cards open where the drawn cards go, and don't scroll sideways." }
-      ]
-    },
-    {
-      "version": "0.1.24",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "Drawings clear on new pages", "text": "Drawings stuck around when a page was slow to read. They clear properly now." }
       ]
     }
   ]

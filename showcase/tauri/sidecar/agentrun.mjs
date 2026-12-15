@@ -5,7 +5,6 @@
 // out: {t:'beat'} {t:'tick'} {t:'tool', name} {t:'turn', usage} {t:'plan', text} {t:'ask', id, question} {t:'ask_cancel', id}
 //      {t:'creds', id} {t:'mcp', id, op, server, tool?, query?, args?} {t:'finish', result} {t:'end', ok, error?}
 import { Agent } from '@kenkaiiii/gg-agent';
-import './models.mjs';
 import { pointScale, registerRuntimeModels } from '@kenkaiiii/gg-core';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -137,8 +136,10 @@ async function run({ agent: a, model: md, content }) {
   if (Fake) agent = new Fake({ ...common, provider: md.provider });
   else if (route === 'claude-code') agent = new ClaudeCodeAgent({ ...common, executable: md.cc.executable, env: md.cc.env, cwd: a.dir });
   else {
+    const sessionId = a.id ? `roamies-agent-${a.id}` : undefined;
     agent = new Agent({
-      ...common, provider: md.provider, maxTurnExtensions: 0, baseUrl: md.baseUrl, transportSessionId: a.id ? `roamies-agent-${a.id}` : undefined,
+      ...common, provider: md.provider, maxTurnExtensions: 0, baseUrl: md.baseUrl,
+      transportSessionId: sessionId, promptCacheKey: sessionId,
       resolveCredentials: async () => {
         const c = await request({ t: 'creds' });
         if (!c?.apiKey) throw new Error(c?.error || 'No sign-in for this model.');

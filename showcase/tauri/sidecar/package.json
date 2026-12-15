@@ -19,10 +19,10 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.337",
-    "@kenkaiiii/gg-agent": "7.13.3",
-    "@kenkaiiii/gg-ai": "7.13.3",
-    "@kenkaiiii/gg-core": "7.13.3",
-    "@kenkaiiii/gg-engine": "7.13.3",
+    "@kenkaiiii/gg-agent": "8.3.0",
+    "@kenkaiiii/gg-ai": "8.3.0",
+    "@kenkaiiii/gg-core": "8.3.0",
+    "@kenkaiiii/gg-engine": "8.3.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

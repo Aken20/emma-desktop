@@ -50,6 +50,10 @@ for (const provider of ['openai', 'gemini', 'deepseek', 'local', 'anthropic']) {
     assistant(call('list_jobs', 'again', {})), assistant(text('Part one.')), assistant(text('Part two.')),
   ];
   providerRegistry.register(provider, { stream(options) {
+    if (provider === 'openai') {
+      assert.equal(options.promptCacheKey, 'roamies-fixture');
+      assert.equal(options.transportSessionId, options.promptCacheKey);
+    }
     requests.push({ tools: [...options.tools], messages: structuredClone(options.messages) });
     return new StreamResult((async function* () {
       const message = replies.shift();

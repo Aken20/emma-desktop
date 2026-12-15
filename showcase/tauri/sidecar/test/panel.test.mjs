@@ -212,4 +212,43 @@ assert.ok(replies.every(r => r.error));
 ask({ id: 3, text: '  hello  ' });
 assert.deepEqual(queued, ['hello']);
 assert.deepEqual({ ...replies.at(-1) }, { kind: 'asked', id: 3, error: null });
+// #286: the native list is a transient GTK window, not a click outside the panel.
+const mainRs = read('../../src-tauri/src/main.rs'), linux = read('../../src-tauri/src/linux.rs');
+const blur = mainRs.match(/WindowEvent::Focused\(false\) = e \{([\s\S]*?)hide_panel\(&app2, "blur"\)/)[1];
+assert.match(blur, /panel_dropdown_open\(&app2\) \{\s*return;\s*\}\s*\*PANEL_BLURRED/);
+assert.match(linux, /popup\.is_mapped\(\) && popup\.type_hint\(\) == gtk::gdk::WindowTypeHint::Combo && popup\.transient_for\(\)\.as_ref\(\) == Some\(&panel\)/);
 console.log('panel: typed submission, drafts, navigation and live updates passed');
+
+{
+  const server = { id: 'box', label: 'Box', custom: true, on: true, models: ['org/a', 'glm-4.5-flash'] };
+  const showServers = () => refresh({ providers: [], localServers: [server, { ...server, id: 'other', on: false }, { ...server, id: 'ollama', custom: false }] });
+  $('#nav-model').click(); $('#tab-accounts').click(); showServers();
+  assert.equal(document.querySelectorAll('[data-k^="addkey:models-"]').length, 1);
+  $('[data-k="addkey:models-box"]').click();
+  assert.equal($('#key-models-box').value, 'org/a, glm-4.5-flash');
+  $('#key-models-box').value = '';
+  showServers();
+  assert.equal($('#key-models-box').value, '');
+  $('[data-k="save:models-box"]').click();
+  assert.ok(!$('#key-models-box'));
+}
+
+{
+  const update = read('../sidekick.mjs').match(/async function setServerModels\([\s\S]*?\n}/)[0];
+  const running = Promise.withResolvers(), agent = {}, server = { id: 'box', custom: true, models: ['old'] };
+  const scope = {
+    busy: true, running: running.promise, agent, agentStale: false, storedKeys: new Set(['local:box']),
+    config: { provider: 'local', model: 'local/box/old' }, auth: {}, local: { status: new Map() },
+    servers: () => [server], setAddedModels: () => ({ models: [] }), connectLocal: async () => ({ ok: false }),
+    serverFor: () => server, parseLocalModelId: () => ({ rawId: 'old' }), getModel: noop,
+    menu: noop, ensureModel: noop, saveConfig: noop, panelNote: noop, downNote: noop,
+  };
+  const saving = vm.runInNewContext(`(${update})`, scope)('box', '');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scope.agent, agent);
+  assert.equal(scope.config.model, 'local/box/old');
+  scope.busy = false; running.resolve(); await saving;
+  assert.equal(scope.agent, agent);
+  assert.ok(scope.agentStale);
+  assert.equal(scope.config.model, null);
+}

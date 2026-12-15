@@ -36,23 +36,30 @@ assert.ok(seesImages('gemini', 'gemini-4-neon'));
 assert.ok(!seesImages('openai', 'gpt-6.2-astra'));
 
 // Exercise GG's Responses transport without a real account.
-let body;
+let body, session;
 const server = createServer(async (req, res) => {
   let data = '';
   for await (const chunk of req) data += chunk;
   body = JSON.parse(data);
+  session = req.headers['session-id'];
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   res.end('data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n');
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 try {
+  const key = 'roamies-20261215-123456-ab1234';
   for (const model of ['gpt-6.3-astra', 'gpt-6.3-astra-fast', 'gpt-6.2-sol-fast']) {
     assert.ok(seesImages('openai', model));
     assert.ok(getSupportedThinkingLevels('openai', model).includes('ultra'));
     const result = stream({ provider: 'openai', model, accountId: 'test', apiKey: 'test', thinking: 'ultra',
-      baseUrl: `http://127.0.0.1:${server.address().port}`, messages: [{ role: 'user', content: 'hi' }] });
+      baseUrl: `http://127.0.0.1:${server.address().port}`, promptCacheKey: key, transportSessionId: key,
+      messages: [{ role: 'system', content: 'Stable prompt' }, { role: 'user', content: 'hi' }] });
     for await (const event of result) if (event.type === 'error') throw event.error;
     await result.response;
+    assert.equal(session, key);
+    assert.equal(body.prompt_cache_key, key);
+    assert.ok(!('instructions' in body));
+    assert.deepEqual(body.input[0], { role: 'developer', content: [{ type: 'input_text', text: 'Stable prompt' }] });
     assert.equal(body.model, model.replace(/-fast$/, ''));
     assert.equal(body.service_tier, model.endsWith('-fast') ? 'priority' : undefined);
     assert.equal(body.reasoning.effort, 'xhigh');

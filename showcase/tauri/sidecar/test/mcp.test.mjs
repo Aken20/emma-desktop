@@ -201,3 +201,150 @@ console.log('mcp ok');
   assert.equal(m.has('notes3'), false);
   console.log('mcp tools ok');
 }
+
+// Gmail uses a private desktop client, never tool arguments or the credentials of a same-named remote server.
+{
+  const { createMcpTools } = await import('../mcp.mjs');
+  const { checkMcpCall, isYes } = await import('../safety.mjs');
+  const url = 'https://gmailmcp.googleapis.com/mcp/v1', scope = 'https://www.googleapis.com/auth/gmail.readonly';
+  const clientId = 'test-id.apps.googleusercontent.com', clientSecret = 'private-test-value';
+  const file = path.join(TMP, 'gmail.json'), values = new Map(), events = [], prompts = [], links = [], configs = [];
+  let answers, fail, destination = 'https://accounts.google.com/o/oauth2/v2/auth?scope=other';
+  const ask = async o => { prompts.push(o); return answers.shift(); };
+  const openUrl = link => links.push(link);
+  const abort = new AbortController();
+  let duringLogin, duringConnect;
+  const manager = {
+    ...fake,
+    async probe(c) {
+      configs.push(c);
+      if (c.url !== url) return { ok: true };
+      return { ok: false, requiresAuth: fail !== 'probe', error: `${clientId} ${clientSecret}` };
+    },
+    async login(c, open) {
+      configs.push(c); open(destination);
+      await duringLogin?.();
+      if (fail === 'abort') abort.abort();
+      if (fail === 'login') throw new Error(`${clientSecret} ${clientId}`);
+      return { ok: true };
+    },
+    async connectAllDetailed([c]) {
+      configs.push(c);
+      await duringConnect?.();
+      if (fail === 'connect') return [{ ok: false, error: `${clientId} ${clientSecret}` }];
+      return [{ ok: true, tools: [tool(c.name, 'search', { readOnlyHint: true })] }];
+    },
+  };
+  const start = () => createMcp({ file, manager, log: (...args) => events.push(args), secrets: {
+    get: async k => values.get(k), delete: async k => values.delete(k),
+    set: async (k, v) => { values.set(k, v); if (fail === 'store') throw new Error(v); },
+  } });
+  const m = start();
+  const add = createMcpTools({ mcp: m, ask, isYes, openUrl, checkCall: checkMcpCall, skipAllow: () => true })[0];
+  const request = { name: 'mail', url };
+  const clean = data => {
+    const text = JSON.stringify(data);
+    assert.ok(!text.includes(clientId) && !text.includes(clientSecret), 'no credentials outside the store and manager');
+  };
+  assert.deepEqual(Object.keys(add.parameters.shape).filter(k => /oauth|client/i.test(k)), []);
+  for (const reply of [['no'], ['yes', null], ['yes', clientId, ''], ['yes', 'bad', clientSecret]]) {
+    answers = reply;
+    await assert.rejects(add.execute(request), /cancelled|Check the Google/);
+    assert.equal(m.has('mail'), false);
+    assert.equal(values.size, 0);
+  }
+  assert.equal(configs.length, 0);
+  assert.ok(prompts[0].always && prompts[0].placeholder.includes('read-only'));
+  assert.equal(links.length, 3, 'no setup page before consent');
+  assert.ok(links.every(l => new URL(l).searchParams.get('clientType') === 'desktop'));
+  assert.ok(prompts.every(o => o.always || o.mask));
+  for (fail of ['probe', 'login', 'connect', 'store', 'redirect']) {
+    if (fail === 'redirect') destination = 'https://accounts.google.com.example.test/auth';
+    answers = ['yes', clientId, clientSecret];
+    await assert.rejects(add.execute(request), e => { clean(e.message); return /Gmail/.test(e.message); });
+    assert.ok(!m.has('mail'));
+    assert.equal(values.size, 0);
+  }
+  assert.ok(!links.includes(destination));
+  destination = 'https://accounts.google.com/o/oauth2/v2/auth?scope=other';
+  fail = 'abort'; answers = ['yes', clientId, clientSecret];
+  await assert.rejects(add.execute(request, { signal: abort.signal }), /cancelled/);
+  assert.equal(m.has('mail'), false);
+  assert.equal(values.size, 0);
+  fail = ''; answers = ['yes', clientId, clientSecret];
+  const result = await add.execute({ ...request, oauth: { clientSecret: 'ignored' }, header_keys: ['Authorization'] });
+  assert.match(result, /Connected mail/);
+  assert.equal(new URL(links.at(-1)).searchParams.get('scope'), scope);
+  assert.equal(values.size, 1);
+  for (const c of configs) {
+    assert.equal(c.url, url);
+    assert.deepEqual(c.oauth, { clientId, clientSecret, scope });
+    assert.equal(c.headers, undefined);
+  }
+  const settings = () => fs.readFileSync(file, 'utf8');
+  clean([settings(), events, result, prompts, m.liveText(), m.status()]);
+  assert.equal(JSON.parse(settings()).mcpServers.mail.oauth.clientSecret, SECRET_MARK);
+  const restored = start(); await restored.ready();
+  assert.equal(restored.status()[0].state, 'connected');
+  assert.equal((await restored.tools('mail'))[0].name, 'search');
+  await restored.login('mail', openUrl);
+  assert.equal(configs.at(-1).oauth.clientId, clientId);
+  for (const phase of ['login', 'connect']) {
+    const disable = () => restored.setEnabled('mail', false);
+    if (phase === 'login') duringLogin = disable; else duringConnect = disable;
+    await assert.rejects(restored.login('mail', openUrl), /sign-in failed/);
+    assert.equal(restored.status()[0].state, 'off');
+    await assert.rejects(restored.tool('mail', 'search'), /isn't connected/);
+    await assert.rejects(restored.tools('mail'), /isn't connected/);
+    duringLogin = duringConnect = undefined;
+    await restored.setEnabled('mail', true);
+  }
+  fail = 'connect';
+  const failed = start(); await failed.ready();
+  assert.equal(failed.status()[0].state, 'needs-login');
+  clean([events, failed.status(), failed.liveText()]);
+  fail = ''; values.clear();
+  const lost = start(), count = configs.length; await lost.ready();
+  assert.equal(lost.status()[0].state, 'needs-login');
+  assert.equal(configs.length, count, 'missing secrets never reach the manager');
+  answers = ['yes', clientId, clientSecret];
+  assert.ok((await lost.login('mail', openUrl, ask)).ok);
+  const { getAppPaths } = await import('@kenkaiiii/gg-core');
+  const { McpOAuthStore } = await import('@kenkaiiii/gg-engine');
+  const authFile = getAppPaths().mcpAuthFile;
+  assert.equal(path.resolve(authFile), path.resolve(TMP, '.gg', 'mcp-auth.json'));
+  const session = `gmail.${JSON.parse(settings()).mcpServers.mail.oauth.session}`;
+  fs.writeFileSync(authFile, JSON.stringify({ version: 1, servers: { [session]: { state: 'test' }, other: { state: 'keep' } } }));
+  const clear = McpOAuthStore.prototype.clear;
+  try {
+    McpOAuthStore.prototype.clear = async () => {};
+    await assert.rejects(lost.remove('mail'), /Could not remove Gmail credentials/);
+    assert.ok(lost.has('mail'));
+    assert.equal(values.size, 1);
+  } finally { McpOAuthStore.prototype.clear = clear; }
+  assert.ok(await lost.remove('mail'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(authFile, 'utf8')).servers, { other: { state: 'keep' } });
+  assert.equal(values.size, 0);
+  assert.equal(lost.has('mail'), false);
+  clean([settings(), fs.readFileSync(file + '.bak', 'utf8')]);
+
+  // A Gmail entry from a previous version can be repaired from the panel, with no change on cancellation.
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { mail: { url, enabled: true } } }));
+  const old = start(), before = settings(); await old.ready();
+  assert.equal(old.status()[0].state, 'needs-login');
+  answers = ['no'];
+  await assert.rejects(old.login('mail', openUrl, ask), /cancelled/);
+  assert.equal(settings(), before);
+  answers = ['yes', clientId, clientSecret];
+  assert.ok((await old.login('mail', openUrl, ask)).ok);
+  await old.remove('mail');
+  for (const other of [url + '?other', url + '/extra', 'https://gmailmcp.googleapis.com.example.com/mcp/v1']) {
+    const n = prompts.length; answers = ['yes'];
+    await add.execute({ ...request, url: other });
+    assert.equal(prompts.length, n + 1);
+    assert.ok(!configs.at(-1).oauth && configs.at(-1).name === 'mail');
+    await m.remove('mail');
+  }
+  assert.equal(values.size, 0);
+  console.log('Gmail setup tests passed');
+}

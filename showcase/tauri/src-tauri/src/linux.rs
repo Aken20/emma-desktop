@@ -59,6 +59,17 @@ pub(crate) fn init() {
     }
 }
 
+// WebKitGTK grabs focus for a separate combo window while a native select is open (#286).
+pub(crate) fn panel_dropdown_open(app: &AppHandle) -> bool {
+    use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
+    let Some(panel) = app.get_webview_window(crate::PANEL_LABEL).and_then(|w| w.gtk_window().ok()) else { return false };
+    let panel = panel.upcast::<gtk::Window>();
+    gtk::Window::list_toplevels().iter().any(|widget| {
+        let Some(popup) = widget.downcast_ref::<gtk::Window>() else { return false };
+        popup.is_mapped() && popup.type_hint() == gtk::gdk::WindowTypeHint::Combo && popup.transient_for().as_ref() == Some(&panel)
+    })
+}
+
 fn trace() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("ROAMIES_TRACE").is_some())

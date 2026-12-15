@@ -251,6 +251,7 @@ struct Voice {
     wake_cooldown_until: f64,
     wake_retry_at: f64,
     wake_started_at: f64,
+    wake_check_at: Option<f64>,
     wake_drops: usize,
     // What's being said while listening for the phrase: where it starts in the buffer, when, whether it was read.
     utter: Option<usize>,
@@ -304,6 +305,7 @@ impl Voice {
             wake_cooldown_until: 0.0,
             wake_retry_at: 0.0,
             wake_started_at: 0.0,
+            wake_check_at: None,
             wake_drops: 0,
             utter: None,
             utter_at: 0.0,
@@ -587,6 +589,9 @@ impl Voice {
     fn level_reading(&mut self, v: f64, now: f64) {
         let dt = (now - self.last_level).clamp(0.0, 0.1);
         self.last_level = now;
+        if self.phase == Phase::Wake && self.floor.at.is_none() {
+            log("wake: receiving audio");
+        }
         let voice = self.floor.is_voice(v, now);
         self.voice_run = if voice { self.voice_run + dt } else { 0.0 };
         if voice {
@@ -737,6 +742,7 @@ impl Voice {
 
     fn start_wake(&mut self, now: f64) {
         self.wake_started_at = now;
+        self.wake_check_at = Some(now + 10.0);
         self.phase = Phase::Wake;
         self.take += 1;
         self.best.clear();
@@ -781,10 +787,17 @@ impl Voice {
 
     // Reads each thing said once, and keeps only the last moment of sound while nobody talks.
     fn tick_wake(&mut self, now: f64) {
+        if self.wake_check_at.is_some_and(|at| now >= at) {
+            self.wake_check_at = None;
+            if self.utter.is_none() {
+                log(if self.floor.at.is_none() { "wake: no audio frames after 10 s" } else { "wake: audio arriving, no speech detected in 10 s" });
+            }
+        }
         let quiet = now - self.voice_at >= WAKE_PAUSE;
         if let Some(start) = self.utter {
             if !self.utter_read && !self.wake_reading && (quiet || now - self.utter_at >= WAKE_LONGEST) {
                 self.utter_read = true;
+                self.wake_check_at = None;
                 let audio = {
                     let buf = self.buf.lock().unwrap();
                     buf[start.min(buf.len())..].to_vec()
@@ -816,7 +829,11 @@ impl Voice {
         self.wake_reading = false;
         let scan = self.wake.scan(&text);
         let Some(rest) = scan.rest else {
-            if !text.is_empty() {
+            if text.is_empty() {
+                // Repeated background peaks can prevent a full pause forever after an empty read.
+                self.utter = None;
+                log("wake: no words in audio, listening again");
+            } else {
                 log(&format!("wake: heard {} words, not the phrase", wake::tokens(&text).len()));
             }
             return;
@@ -860,8 +877,12 @@ impl Voice {
                 Some("mic") => {
                     let id = msg.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
                     log(&format!("mic: {}", id.as_deref().unwrap_or("default")));
-                    *audio::CHOSEN.lock().unwrap() = id;
-                    self.stop_wake(); // wake listening starts again on the new mic
+                    let mut chosen = audio::CHOSEN.lock().unwrap();
+                    if *chosen != id {
+                        *chosen = id;
+                        drop(chosen);
+                        self.stop_wake();
+                    }
                 }
                 Some("wake") => self.set_wake(msg.get("on").and_then(Value::as_bool) == Some(true)),
                 Some("wake_name") => {
@@ -1231,6 +1252,26 @@ mod tests {
         assert!(v.utter.is_none());
         assert!(v.buf.lock().unwrap().len() <= (WAKE_KEEP * RATE as f64) as usize + RATE as usize / 10);
         heard_something(&mut v, &jobs);
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn a_noisy_empty_read_cannot_block_the_next_wake_phrase() {
+        let (mut v, jobs, wav) = voice();
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        let take = v.take;
+        v.handle(Ev::Cmd(json!({ "cmd": "mic", "id": "" })));
+        assert_eq!(v.phase, Phase::Wake, "restoring the same mic must not restart the stream");
+        assert_eq!(v.take, take);
+        let job = heard_something(&mut v, &jobs);
+        v.on_wake_text(job.take, String::new());
+        v.level_reading(0.52, 1.0);
+        v.level_reading(0.91, 1.25);
+        v.tick_wake(2.0);
+        let next = jobs.try_recv().expect("a new voice gets a read without a prior quiet gap");
+        v.on_wake_text(next.take, "Hey Roamies, what time is it".into());
+        assert_eq!(v.phase, Phase::HandsFree);
         let _ = std::fs::remove_file(wav);
     }
 
