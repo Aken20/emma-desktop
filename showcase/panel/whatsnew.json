@@ -1,6 +1,13 @@
 {
   "updates": [
     {
+      "version": "0.1.65",
+      "date": "2026-12-19",
+      "items": [
+        { "kind": "fixed", "title": "Voice input downloads", "text": "On Windows and Linux, you can download the speech model again. Retry in Listening." }
+      ]
+    },
+    {
       "version": "0.1.64",
       "date": "2026-12-15",
       "items": [
@@ -518,14 +525,6 @@
       "date": "2026-11-08",
       "items": [
         { "kind": "fixed", "title": "Updates download reliably", "text": "Updates failed when GitHub was slow. I added a backup route so they come through." }
-      ]
-    },
-    {
-      "version": "0.1.25",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "No more reading out code", "text": "After a restart, Roamies sometimes read its own tool calls aloud. Not anymore." },
-        { "kind": "fixed", "title": "Web answers in the right spot", "text": "Web answer cards open where the drawn cards go, and don't scroll sideways." }
       ]
     }
   ]

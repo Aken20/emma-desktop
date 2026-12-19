@@ -58,10 +58,29 @@ await downloadModel(dir2, opts);
 assert.equal(isReady(dir2, model), true);
 assert.equal(requests.find((r) => r.url === '/enc.onnx').range, 'bytes=250000-');
 
+// #295, #298, #299: the pinned revision vanished. Resume from the release tag, including subsequent files.
+const moved = { ...model, base: `${model.base}gone/`, fallback: model.base };
+const resumed = path.join(TMP, 'moved');
+fs.mkdirSync(resumed);
+fs.writeFileSync(path.join(resumed, 'enc.onnx.part'), A.subarray(0, 100_000));
+requests = [];
+await downloadModel(resumed, { ...opts, model: moved, retries: 0 });
+assert.deepEqual(requests, [
+  { url: '/gone/enc.onnx', range: 'bytes=100000-' },
+  { url: '/enc.onnx', range: 'bytes=100000-' },
+  { url: '/vocab.txt', range: undefined },
+]);
+assert.ok(isReady(resumed, moved));
+requests = [];
+await assert.rejects(downloadModel(path.join(TMP, 'gone'), { ...opts, model: { ...moved, fallback: `${model.base}also-gone/` } }),
+  { code: 'network', status: 404 });
+assert.equal(requests.length, 2, 'do not keep retrying missing revisions');
+
 // Bad bytes never become a ready model.
 const dir3 = path.join(TMP, 'c');
 corrupt = true;
 await assert.rejects(downloadModel(dir3, { ...opts, retries: 0 }), (e) => e.code === 'checksum');
+await assert.rejects(downloadModel(dir3, { ...opts, model: moved, retries: 0 }), { code: 'checksum' });
 assert.equal(isReady(dir3, model), false);
 assert.equal(fs.existsSync(path.join(dir3, 'enc.onnx')), false);
 corrupt = false;

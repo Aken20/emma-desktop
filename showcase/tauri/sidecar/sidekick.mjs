@@ -2499,7 +2499,9 @@ async function getVoiceModel() {
   } catch (e) {
     voiceModel.status = 'error';
     // Short: it's one line in the setup guide's row.
-    voiceModel.error = e.code === 'disk' ? `Not enough disk space (needs ${sizeLabel()}).` : e.code === 'checksum' ? 'Download was damaged. Try again.' : 'Download failed. Check your internet.';
+    voiceModel.error = e.status === 404 ? 'Voice files unavailable. Check for updates.'
+      : e.code === 'disk' ? `Not enough disk space (needs ${sizeLabel()}).`
+      : e.code === 'checksum' ? 'Download was damaged. Try again.' : 'Download failed. Check your internet.';
     logLine('voice_model', { phase: 'error', code: e.code, message: String(e.message ?? e).slice(0, 200) });
     if (!onboarding) say(`I couldn't download my voice. ${voiceModel.error}`, 'concerned');
   }

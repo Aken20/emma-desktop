@@ -8,9 +8,12 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { dataPaths } from './datadir.mjs';
 
+const RESOLVE = 'https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/';
+
 export const MODEL = {
   id: 'parakeet-tdt-0.6b-v3-int8',
-  base: 'https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/',
+  base: `${RESOLVE}96a516af41686ac16739edcdf3f3292d8cab5789/`,
+  fallback: `${RESOLVE}onnx-asr-v0.13/`,
   files: [
     { name: 'encoder-model.int8.onnx', size: 652183999, sha256: '6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09' },
     { name: 'decoder_joint-model.int8.onnx', size: 18202004, sha256: 'eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70' },
@@ -67,6 +70,7 @@ export async function downloadModel(dir, { model = MODEL, onProgress = () => {},
   } catch (e) { if (e.code === 'disk') throw e; }
   onProgress({ done, total });
 
+  let base = model.base;
   for (const f of model.files) {
     const final = path.join(dir, f.name), part = `${final}.part`;
     if (existsSync(final) && statSync(final).size === f.size) {
@@ -81,7 +85,18 @@ export async function downloadModel(dir, { model = MODEL, onProgress = () => {},
       if (start > f.size) { await fs.rm(part, { force: true }); done -= start; start = 0; }
       try {
         if (start < f.size) {
-          const res = await fetchImpl(model.base + f.name, { headers: start ? { Range: `bytes=${start}-` } : {}, signal, redirect: 'follow' });
+          const options = { headers: start ? { Range: `bytes=${start}-` } : {}, signal, redirect: 'follow' };
+          let res = await fetchImpl(base + f.name, options);
+          // Upstream has rewritten history before. The release tag must still match every pinned checksum.
+          if (res.status === 404 && model.fallback && base !== model.fallback) {
+            await res.body?.cancel();
+            base = model.fallback;
+            res = await fetchImpl(base + f.name, options);
+          }
+          if (res.status === 404) {
+            await res.body?.cancel();
+            throw Object.assign(fail('network', `Voice model file not found (HTTP 404): ${f.name}`), { status: 404 });
+          }
           // 206: resuming. 200: the server sent it all, so start over. 416: what's there is already complete or wrong.
           if (res.status === 416) { await fs.rm(part, { force: true }); done -= start; onProgress({ done, total }); throw fail('network', 'Range not satisfiable'); }
           if (!res.ok || !res.body) throw fail('network', `HTTP ${res.status}`);
@@ -103,6 +118,7 @@ export async function downloadModel(dir, { model = MODEL, onProgress = () => {},
         break;
       } catch (e) {
         if (signal?.aborted || e.name === 'AbortError') throw fail('aborted', 'Download stopped.');
+        if (e.status === 404) throw e;
         if (attempt >= retries) throw e.code === 'checksum' ? e : fail('network', `Couldn't download the voice model (${e.message}).`);
         await new Promise((r) => setTimeout(r, retryDelay * (attempt + 1)));
       }
