@@ -361,13 +361,13 @@ cases('read-only loopholes', cmd, [
   // An agent's own folder: overwriting inside it is fine without a yes; outside it, or through a link that leads out
   // of it, still asks, and protected files stay blocked.
   {
-    const own = nodePath.join(home, 'Roamies', 'Agents', 'Dog page');
+    const own = nodePath.join(home, 'Emma', 'Agents', 'Dog page');
     fs.mkdirSync(nodePath.join(own, 'files'), { recursive: true });
     fs.writeFileSync(nodePath.join(own, 'files', 'index.html'), 'x');
     fs.writeFileSync(nodePath.join(home, 'notes.txt'), 'x');
     const w = (p, exists = true) => checkWrite(p, home, { exists, own });
     assert.equal(w(nodePath.join(own, 'files', 'index.html')).level, SAFE, 'overwriting in its own folder needs no yes');
-    assert.equal(w('~/Roamies/Agents/Dog page/files/index.html').level, SAFE, 'also written from ~');
+    assert.equal(w('~/Emma/Agents/Dog page/files/index.html').level, SAFE, 'also written from ~');
     assert.equal(w('~/notes.txt').level, ASK, 'overwriting outside its folder still asks');
     assert.equal(w(nodePath.join(own, '..', 'other', 'a.txt')).level, ASK, 'a .. out of its folder still asks');
     assert.equal(checkWrite(nodePath.join(own, 'files', 'index.html'), home, { exists: true }).level, ASK, 'without own it asks as before');
@@ -524,33 +524,33 @@ console.log('safety loophole tests: passed');
   console.log('MCP safety tests: passed');
 }
 
-// Skills live in ~/Roamies/Skills: only save_skill and install_skill (screened, and asked) write there, never
+// Skills live in ~/Emma/Skills: only save_skill and install_skill (screened, and asked) write there, never
 // write_file or a shell redirect, so a page can't plant one; the agents' folder beside it stays writable.
 {
   const H = '/Users/k';
-  assert.equal(checkWrite('~/Roamies/Skills/x/SKILL.md', H).level, BLOCK);
-  assert.equal(checkWrite('/Users/k/Roamies/skills/x/notes.md', H).level, BLOCK, 'any case');
-  assert.equal(checkWrite('~/Roamies/Agents/a/files/x.md', H).level, SAFE, 'agents still save their work');
-  assert.equal(classifyCommand('echo hi > ~/Roamies/Skills/x/SKILL.md', H, { exists: () => false }).level, BLOCK);
-  assert.equal(classifyCommand('cp a.md ~/Roamies/Skills/x/SKILL.md', H, { exists: () => false }).level, ASK, 'a copy asks first');
-  assert.equal(classifyCommand('cat ~/Roamies/Skills/pdf/SKILL.md', H, { exists: () => false }).level, SAFE, 'reading one is fine');
+  assert.equal(checkWrite('~/Emma/Skills/x/SKILL.md', H).level, BLOCK);
+  assert.equal(checkWrite('/Users/k/Emma/skills/x/notes.md', H).level, BLOCK, 'any case');
+  assert.equal(checkWrite('~/Emma/Agents/a/files/x.md', H).level, SAFE, 'agents still save their work');
+  assert.equal(classifyCommand('echo hi > ~/Emma/Skills/x/SKILL.md', H, { exists: () => false }).level, BLOCK);
+  assert.equal(classifyCommand('cp a.md ~/Emma/Skills/x/SKILL.md', H, { exists: () => false }).level, ASK, 'a copy asks first');
+  assert.equal(classifyCommand('cat ~/Emma/Skills/pdf/SKILL.md', H, { exists: () => false }).level, SAFE, 'reading one is fine');
   console.log('safety (skills folder) tests: passed');
 }
 
-// Roamies' own data (~/Roamies/Data: settings, memory, chats) is protected as ~/.gg was: readable, never written by a
+// Roamies' own data (~/Emma/Data: settings, memory, chats) is protected as ~/.gg was: readable, never written by a
 // tool, and the Windows key store there is never read.
 {
   const H = '/Users/k', WH = 'C:\\Users\\ken';
-  assert.equal(checkWrite('~/Roamies/Data/settings.json', H).level, BLOCK);
+  assert.equal(checkWrite('~/Emma/Data/settings.json', H).level, BLOCK);
   assert.equal(checkWrite('/Users/k/roamies/data/memory.json', H).level, BLOCK, 'any case');
-  assert.equal(checkWrite('C:\\Users\\ken\\Roamies\\Data\\settings.json', WH).level, BLOCK, 'on Windows too');
-  assert.equal(classifyCommand('echo {} > ~/Roamies/Data/settings.json', H, { exists: () => false }).level, BLOCK);
-  assert.equal(classifyCommand('rm -rf ~/Roamies/Data', H, { exists: () => true }).level, ASK, 'deleting asks first, as for ~/.gg');
-  assert.equal(checkRead('~/Roamies/Data/secrets.json', H).level, BLOCK, 'the Windows key store');
-  assert.equal(checkRead('C:\\Users\\ken\\Roamies\\Data\\secrets.json', WH).level, BLOCK);
-  assert.equal(checkRead('~/Roamies/Data/logs/2026-11-18.log', H).level, SAFE, 'reading its own logs is fine');
-  assert.equal(checkWrite('~/Roamies/Database/x.md', H).level, SAFE, 'only the Data folder itself');
-  assert.equal(checkWrite('~/Roamies/Agents/a/files/Data/x.md', H).level, SAFE, 'an agent folder named Data is theirs');
+  assert.equal(checkWrite('C:\\Users\\ken\\Emma\\Data\\settings.json', WH).level, BLOCK, 'on Windows too');
+  assert.equal(classifyCommand('echo {} > ~/Emma/Data/settings.json', H, { exists: () => false }).level, BLOCK);
+  assert.equal(classifyCommand('rm -rf ~/Emma/Data', H, { exists: () => true }).level, ASK, 'deleting asks first, as for ~/.gg');
+  assert.equal(checkRead('~/Emma/Data/secrets.json', H).level, BLOCK, 'the Windows key store');
+  assert.equal(checkRead('C:\\Users\\ken\\Emma\\Data\\secrets.json', WH).level, BLOCK);
+  assert.equal(checkRead('~/Emma/Data/logs/2026-11-18.log', H).level, SAFE, 'reading its own logs is fine');
+  assert.equal(checkWrite('~/Emma/Database/x.md', H).level, SAFE, 'only the Data folder itself');
+  assert.equal(checkWrite('~/Emma/Agents/a/files/Data/x.md', H).level, SAFE, 'an agent folder named Data is theirs');
   console.log('safety (data folder) tests: passed');
 }
 

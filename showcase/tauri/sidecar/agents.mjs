@@ -1,5 +1,5 @@
 // Background agents: a request like "send an agent to make me a landing page" runs as its own process
-// (agentrun.mjs) while the chat carries on. Each one works in its own folder under ~/Roamies/Agents, shows as a row
+// (agentrun.mjs) while the chat carries on. Each one works in its own folder under ~/Emma/Agents, shows as a row
 // in the overlay's corner (roamies/agent-home.js), and ends with a short result: one line and the files it made.
 // Pure helpers first (tested in test/agents.test.mjs), then the manager and the chat's tools.
 import fs from 'node:fs';
@@ -243,7 +243,7 @@ const one = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); r
 const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
 
 /**
- * deps: fork (node:child_process's), ui (to the overlay), root (~/Roamies), userName, runner (agentrun.mjs),
+ * deps: fork (node:child_process's), ui (to the overlay), root (~/Emma), userName, runner (agentrun.mjs),
  * config: { model() → what to run on, creds(model) → { apiKey, accountId }, allowActions(), image() → this request's
  * snap or null, open(path), reveal(path) }, safety: { checkRead, checkWrite, checkOpen } from safety.mjs, home.
  */
@@ -546,7 +546,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const tools = [
     {
       name: 'send_agent',
-      description: `Start a background agent in ~/Roamies/Agents while chatting (top-right row). Only when ${userName} asks for an agent or for work in the background, or for long hands-off work after offering it and hearing yes; never for a quick answer or anything on the screen. type: maker (files), researcher (web, notes), organizer (move/rename, batch approval). title: 2 to 5 words. brief: complete, since it sees none of this conversation: task, audience, style, connections to use, exact names, numbers, details and expected result. Their words are attached. subagent: one live-state specialist per separate part; give its own brief, omit type and model. Otherwise specify model only if requested by name. inputs: paths or "snap" for attached picture. deliver_to: requested folder (~/Desktop). continue: finished agent id to reuse its folder. returns: files when they asked for something made, answer when they want something found out or done (it reports back to you, with no file). Default files for maker, answer otherwise. Once it starts, say nothing more: its launch is your reply.`,
+      description: `Start a background agent in ~/Emma/Agents while chatting (top-right row). Only when ${userName} asks for an agent or for work in the background, or for long hands-off work after offering it and hearing yes; never for a quick answer or anything on the screen. type: maker (files), researcher (web, notes), organizer (move/rename, batch approval). title: 2 to 5 words. brief: complete, since it sees none of this conversation: task, audience, style, connections to use, exact names, numbers, details and expected result. Their words are attached. subagent: one live-state specialist per separate part; give its own brief, omit type and model. Otherwise specify model only if requested by name. inputs: paths or "snap" for attached picture. deliver_to: requested folder (~/Desktop). continue: finished agent id to reuse its folder. returns: files when they asked for something made, answer when they want something found out or done (it reports back to you, with no file). Default files for maker, answer otherwise. Once it starts, say nothing more: its launch is your reply.`,
       parameters: z.object({
         type: z.enum(AGENT_TYPES).optional(), subagent: z.string().max(40).optional(), title: z.string().min(1).max(60), brief: z.string().min(1).max(8000),
         inputs: z.array(z.string().max(500)).max(10).optional(), deliver_to: z.string().max(500).optional(), continue: z.string().max(12).optional(),

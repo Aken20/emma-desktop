@@ -19,7 +19,7 @@ const KEY_FILE = /\.key$/i;
 const SECRET = [
   /(^|\/)\.ssh(\/|$)/, /(^|\/)\.gnupg(\/|$)/, /(^|\/)\.aws(\/|$)/, /(^|\/)\.azure(\/|$)/, /(^|\/)\.kube\/config$/,
   /(^|\/)\.docker\/config\.json$/, /(^|\/)\.netrc$/, /(^|\/)\.npmrc$/, /(^|\/)\.pypirc$/, /(^|\/)\.git-credentials$/,
-  /(^|\/)\.config\/gh(\/|$)/, /(^|\/)\.config\/gcloud(\/|$)/, /(^|\/)\.gg\/(?:mcp-)?auth\.json$/, /(^|\/)Roamies\/Data\/secrets\.json$/i, /(^|\/)\.tauri(\/|$)/,
+  /(^|\/)\.config\/gh(\/|$)/, /(^|\/)\.config\/gcloud(\/|$)/, /(^|\/)\.gg\/(?:mcp-)?auth\.json$/, /(^|\/)(?:Emma|Roamies)\/Data\/secrets\.json$/i, /(^|\/)\.tauri(\/|$)/,
   /(^|\/)Library\/Keychains(\/|$)/, /(^|\/)Library\/Cookies(\/|$)/, /\/(Cookies|Login Data|Web Data)(-journal)?$/,
   /(^|\/)\.env(\.[\w-]+)?$/, /\.(pem|p12|pfx|keystore|jks)$/i, KEY_FILE, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
   /(^|\/)\.(bash|zsh|fish)_history$/, /(^|\/)\.zsh_sessions(\/|$)/,
@@ -38,7 +38,7 @@ const PRIVATE = [
 const NO_WRITE = [
   /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|profile|login|inputrc)$/, /(^|\/)\.config\/fish(\/|$)/,
   /(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems|Preferences|Keychains|Application Support\/com\.apple)(\/|$)/,
-  /(^|\/)\.gitconfig$/, /(^|\/)\.ssh(\/|$)/, /(^|\/)\.gg(\/|$)/, /(^|\/)Roamies\/(Skills|Data)(\/|$)/i, /(^|\/)\.tauri(\/|$)/, /\.app(\/|$)/, /(^|\/)crontab$/,
+  /(^|\/)\.gitconfig$/, /(^|\/)\.ssh(\/|$)/, /(^|\/)\.gg(\/|$)/, /(^|\/)(?:Emma|Roamies)\/(Skills|Data)(\/|$)/i, /(^|\/)\.tauri(\/|$)/, /\.app(\/|$)/, /(^|\/)crontab$/,
   /\/Start Menu\/Programs\/Startup(\/|$)/i, /(^|\/)Documents\/(Windows)?PowerShell\/.*profile\.ps1$/i, /^[a-z]:\/(Windows|Program Files( \(x86\))?|ProgramData)(\/|$)/i,
   // Linux: what starts at login (autostart entries, systemd user units, session environment), app launchers and
   // D-Bus services (each names a program the desktop runs), and the X session's startup files.
@@ -452,7 +452,7 @@ const SECRET_TEXT = [
   ...['.ssh', '.gnupg', '.aws', '.azure', '.config/gh', '.config/gcloud', '.tauri', 'library/keychains', 'library/cookies', '.zsh_sessions',
     '.local/share/keyrings', '.local/share/kwalletd', '.password-store', '.pki', 'appdata/roaming/microsoft/credentials',
     'appdata/roaming/microsoft/protect', 'appdata/roaming/microsoft/crypto', 'appdata/local/microsoft/credentials'].map((t) => [t, '/', '/']),
-  ...['.kube/config', '.docker/config.json', '.netrc', '.npmrc', '.pypirc', '.git-credentials', '.gg/auth.json', 'roamies/data/secrets.json',
+  ...['.kube/config', '.docker/config.json', '.netrc', '.npmrc', '.pypirc', '.git-credentials', '.gg/auth.json', 'emma/data/secrets.json', 'roamies/data/secrets.json',
     '.bash_history', '.zsh_history', '.fish_history', ...['rsa', 'ed25519', 'ecdsa', 'dsa'].flatMap((k) => [`id_${k}`, `id_${k}.pub`])].map((t) => [t, '/', '$']),
   // Browser files, as main's rules have them: Cookies, Login Data and Web Data written with a / before them and in
   // that case (so a curl cookie jar or "cookies$x" keeps main's verdict); the rest only in a browser profile folder.
