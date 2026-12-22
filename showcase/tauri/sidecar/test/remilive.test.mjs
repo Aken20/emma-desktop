@@ -23,7 +23,7 @@ function fakeVRM({ noWebGL = false } = {}) {
   };
   const V = {
     SRGBColorSpace: 'srgb',
-    WebGLRenderer: class { constructor({ canvas }) { if (noWebGL) throw new Error('Error creating WebGL context.'); this.domElement = canvas; } setClearColor() {} setPixelRatio() {} setSize(w) { log.sizes.push(w); } render() { log.renders++; } dispose() { log.disposed++; } },
+    WebGLRenderer: class { constructor({ canvas }) { if (noWebGL) throw new Error('Error creating WebGL context.'); this.domElement = canvas; } setClearColor() {} setPixelRatio() {} setSize(w) { log.sizes.push(w); } render() { log.renders++; } async compileAsync() { log.compiled = (log.compiled ?? 0) + 1; } dispose() { log.disposed++; } },
     Scene: class { add() {} }, PerspectiveCamera: class { constructor(fov) { this.fov = fov; this.position = vec(); } lookAt() {} },
     AmbientLight: class {}, DirectionalLight: class { constructor() { this.position = vec(); } }, Vector3: class { constructor() { Object.assign(this, vec()); } }, Object3D: class { constructor() { this.position = vec(); } },
     GLTFLoader: class { register() {} parse(buf, base, ok) { log.parsed = buf.byteLength; ok({ userData: { vrm } }); } },
@@ -102,6 +102,7 @@ const model = () => new ArrayBuffer(4096);
   assert.deepEqual(p.calls.map((c) => [...c]), [['character_model']], 'the page names no file: the shell decides which');
   assert.equal(log.parsed, 4096);
   const settle = log.updates.length;
+  assert.equal(log.compiled, 1); assert.equal(log.renders, 1, 'drawn once before she says she is ready, so the first real picture is not late'); log.renders = 0;
   // The kit draws 60 times a second: she is rendered on every second call, and the same canvas is handed back.
   const canvas = p.live.frame({ t: 10, open: 1, look: [0, 0] }, 44);
   assert.equal(canvas, p.canvases[0]); assert.equal(log.renders, 1);

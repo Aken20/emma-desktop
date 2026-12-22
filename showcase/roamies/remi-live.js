@@ -66,6 +66,11 @@
       vrm = gltf.userData.vrm;
       if (!vrm?.humanoid) throw new Error('not a VRM character');
       build();
+      // Her first picture takes the graphics card a second or more to get ready for: done now, in the background where
+      // it can be, so she is never late for the first thing she touches.
+      await renderer.compileAsync?.(scene, camera);
+      renderer.render(scene, camera);
+      if (live.state !== 'loading') return; // the context went meanwhile
       live.state = 'ready';
       tries(null);
     } catch (e) { if (began) tries(null); off(e); }
