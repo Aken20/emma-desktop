@@ -931,7 +931,16 @@
       ) : null,
     ];
   }
-  const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', voicestudio: 'VoiceStudio' };
+  const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', voicestudio: 'VoiceStudio', phonon: 'Maeve' };
+  // Maeve, on this computer (Windows): there, coming, or needing her download.
+  function maeveRows() {
+    const m = state.maeve ?? {};
+    const status = m.ready ? 'Ready, on this computer' : m.status === 'downloading' ? `Downloading… ${m.pct}%` : m.status === 'error' ? 'The download failed' : `Needs a ${m.size} download`;
+    return [el('div', { className: 'setting' },
+      el('span', {}, 'Maeve', el('small', { className: m.status === 'error' ? 'bad' : '', textContent: status, role: m.status === 'error' ? 'alert' : null })),
+      m.ready || m.status === 'downloading' ? null : el('span', { className: 'row-btns' }, link(m.status === 'error' ? 'Retry' : 'Download', () => act('maevedl'), { k: 'maevedl', aria: "Download Maeve's voice" }))),
+    el('p', { className: 'why wrap', textContent: 'She speaks English only. Fast calls always use her voice.' })];
+  }
   // How loud I am: my voice and my sounds together (#136). Moving it shows the level; letting go saves it.
   function volumeRow() {
     const said = el('p', { className: 'why', 'aria-hidden': 'true' });
@@ -951,7 +960,7 @@
   function speakingPage() {
     // The service that speaks, each with its own key: Fish Audio's voice is the look's and it has models to pick
     // from; Gemini has a list of voices and two models; VoiceStudio runs on this computer and needs no key.
-    const tts = TTS_NAMES[state.tts] ? state.tts : 'fish', T = TTS_NAMES[tts], local = tts === 'voicestudio', hasKey = local || !!state[`${tts}Key`];
+    const tts = TTS_NAMES[state.tts] ? state.tts : 'fish', T = TTS_NAMES[tts], local = tts === 'voicestudio' || tts === 'phonon', hasKey = local || !!state[`${tts}Key`];
     // Gemini can speak with the key the AI already has (the Model page), until the voice gets one of its own.
     const shared = tts === 'gemini' && hasKey && !!state.geminiShared;
     // Two tabs, so neither runs far past the window: how I reply, and the voice I reply in.
@@ -991,19 +1000,20 @@
     ].filter(Boolean);
     return [head, tabPanel('speak-panel', t,
       group('Voice provider', null, null,
-        picks('Voice provider', Object.entries(TTS_NAMES), tts, (x) => {
-          if (x !== 'voicestudio' && !state[`${x}Key`]) needKey(x); // its key field opens with it
+        picks('Voice provider', Object.entries(TTS_NAMES).filter(([id]) => id !== 'phonon' || state.maeve), tts, (x) => {
+          if (x !== 'voicestudio' && x !== 'phonon' && !state[`${x}Key`]) needKey(x); // its key field opens with it
           act(`tts:${x}`);
-        }, 'tts', { fish: 'A voice for each look, acted out with feeling. Billed to your Fish Audio account.', gemini: "Google's voices: pick one of 30. Billed to your Google AI Studio account.", voicestudio: 'The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.' },
-        { fish: 'Character voices billed by Fish Audio.', gemini: '30 voices billed by Google AI Studio.', voicestudio: 'Free voices on this computer.' }[tts]),
+        }, 'tts', { fish: 'A voice for each look, acted out with feeling. Billed to your Fish Audio account.', gemini: "Google's voices: pick one of 30. Billed to your Google AI Studio account.", voicestudio: 'The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.', phonon: 'A quick British voice on this computer, the one in fast calls. Free, and nothing leaves your computer.' },
+        { fish: 'Character voices billed by Fish Audio.', gemini: '30 voices billed by Google AI Studio.', voicestudio: 'Free voices on this computer.', phonon: 'A quick, free voice on this computer.' }[tts]),
         local ? null : el('div', { className: 'setting' },
           el('span', {}, `${T} key`, el('small', { textContent: shared ? 'Shared with the Model page' : hasKey ? `Saved in ${where()}` : 'Needed for spoken replies' })),
           el('span', { className: 'row-btns' },
             link(ui.key === tts ? 'Cancel' : shared ? 'Use another' : hasKey ? 'Change' : 'Add', () => toggleKey(tts), { k: `addkey:${tts}`, aria: hasKey ? `Change the ${T} key` : `Add a ${T} key` }),
             hasKey && !shared && ui.key !== tts ? armed('Remove', 'Confirm', `${tts}key-remove`, `${tts}key_remove`, `Remove the ${T} key`) : null)),
         local ? null : keyForm(tts, T, (key) => send({ type: `panel_${tts}key`, key })),
-        local ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
-        local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
+        tts === 'phonon' ? el('div', { className: 'reveal', 'data-anim': 'maeve' }, maeveRows()) : null,
+        tts === 'voicestudio' ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
+        tts === 'voicestudio' ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
           el('p', { className: 'sub', textContent: 'How much it speaks' }),
           picks('How much it speaks', [['short', 'Short'], ['medium', 'Medium'], ['full', 'Everything']], state.voice?.studioSpeak ?? 'short', (x) => act(`studiospeak_${x}`), 'studiospeak'),
           el('p', { className: 'why wrap', textContent: 'The full reply always appears as text.' })) : null),
@@ -1075,6 +1085,15 @@
   // Wayland: the commands to bind to keys in the desktop's settings (no app may hold its own shortcuts there).
   // A command shows only after copying it failed, so it can be copied by hand.
   const BIND_ROWS = [['talk', 'Talk to me'], ['summon', 'Show or hide me'], ['ask', 'Ask me'], ['list', 'Your list'], ['panel', 'This panel']];
+  // Fast calls (Windows): a live conversation that hears and speaks on this PC and answers in about a second.
+  function fastCalls(v, needs) {
+    const f = v.fastCalls;
+    if (!f) return [];
+    const hint = f.status === 'downloading' ? `Downloading… ${f.pct}%` : f.status === 'error' ? 'The download failed.' : !v.liveVoice ? 'Needs Live conversation on' : !f.model ? 'Needs an OpenRouter model'
+      : f.on && f.ready ? 'I answer in about a second in Maeve’s voice, and you can talk over me. English only.' : `I answer in about a second, and you can talk over me. English only. Needs a graphics card and a ${f.size} download.`;
+    return [toggle('Fast calls', needs(hint), f.on, () => act('fastcalls'), 'fastcalls'),
+      f.on && !f.ready && f.status !== 'downloading' ? el('div', { className: 'links' }, link(f.status === 'error' ? 'Retry the download' : `Download (${f.size})`, () => act('fastcallsdl'), { k: 'fastcallsdl' })) : null];
+  }
   // Talking to me, and when the mic opens without a key.
   function listeningPage() {
     const v = state.voice;
@@ -1094,6 +1113,7 @@
       : group(null, 'When the mic opens without a key.', null,
         toggle('Auto-listen', needs(v.listenEvery ? 'Mic opens after every spoken reply.' : 'Mic opens when I ask you something.'), v.autoListen, () => act('autolisten'), 'autolisten'),
         toggle('Live conversation', needs(v.wake ? 'Say the wake word or “let’s talk”, then just keep talking. Bye, Esc or a pause ends it.' : 'Say “let’s talk”, then just keep talking. Bye, Esc or a pause ends it.'), v.liveVoice, () => act('livevoice'), 'livevoice'),
+        ...fastCalls(v, needs),
         v.on && v.autoListen && v.listenChoices ? el('div', { className: 'reveal', 'data-anim': 'listen-more' },
           toggle('After every reply', needs('Keep talking after any reply.'), v.listenEvery, () => act('listenevery'), 'listenevery'),
           el('p', { className: 'sub', textContent: 'Mic waits for you' }),
@@ -1655,7 +1675,7 @@
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
-      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Emma', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
+      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), liveVoice: q.has('live'), fastCalls: q.has('live') ? { on: q.get('live') !== 'off', ready: q.get('live') === 'ready', status: q.get('live') === 'loading' ? 'downloading' : '', pct: 42, size: '928 MB', model: true } : null, listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Emma', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
       sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, fast: { on: false, sight: false, key: false }, login: { on: true },
       update: { available: new URLSearchParams(location.search).has('update') && new URLSearchParams(location.search).get('update') !== 'failed' ? '0.9.1' : null, installing: false, checking: false, result: null },
       intro: false,
@@ -1689,6 +1709,8 @@
       off: { ok: false, reason: 'offline', message: 'Run VoiceStudio first.' },
       engine: { ok: false, reason: 'engine', message: "VoiceStudio's voice engine isn't ready (CosyVoice): not installed. Pick or install an engine in VoiceStudio, then press Check again." },
     };
+    // ?maeve: her voice is here (?maeve=needs, =loading, =failed).
+    if (q.has('maeve')) Object.assign(s, { tts: 'phonon', studio: null, maeve: { ready: q.get('maeve') === '', status: { loading: 'downloading', failed: 'error' }[q.get('maeve')] ?? '', pct: 42, size: '65 MB' } });
     if (q.has('studio')) Object.assign(s, { tts: 'voicestudio', studio: STUDIO[q.get('studio')] ?? STUDIO.on });
     if (q.has('uptodate')) s.update.result = { ok: true, at: Date.now() + 60e3 };
     // ?v=0.1.36&from=0.1.35: What's new as it looks just after updating from one version to the other.
@@ -1746,6 +1768,7 @@
       }
       if (id.startsWith('effort_')) { const at = id.indexOf(':'); s.efforts[id.slice(7, at)] = id.slice(at + 1); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && ['autolisten', 'listenevery', 'livevoice'].includes(id)) { const k = id === 'autolisten' ? 'autoListen' : id === 'livevoice' ? 'liveVoice' : 'listenEvery'; s.voice[k] = !s.voice[k]; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (s.voice?.fastCalls && id === 'fastcalls') { s.voice.fastCalls.on = !s.voice.fastCalls.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && id.startsWith('speechlang:')) { s.voice.lang = id.slice(11); s.voice.langOnline = ['ar-SA', 'he-IL'].includes(s.voice.lang) ? true : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && id.startsWith('listensecs:')) { s.voice.listenSecs = Number(id.slice(11)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       // Removing a row (a skill, connection, job, fact or commitment) comes back as new state, as from the sidecar.

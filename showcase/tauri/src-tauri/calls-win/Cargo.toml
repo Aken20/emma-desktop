@@ -1,0 +1,21 @@
+# Fast calls on Windows: speaks with Gradium's Phonon (on the processor), and runs the program that hears (on the
+# graphics card), so that neither outlives Emma. Built by build.sh, bundled as binaries/roamies-calls-<target>.exe.
+[package]
+name = "roamies-calls"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+ptts = { version = "=0.10.0", features = ["hf"] }
+xn = "=0.2.16"
+serde_json = "=1.0.157"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

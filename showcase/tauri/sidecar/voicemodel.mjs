@@ -81,7 +81,7 @@ export async function downloadModel(dir, { model = MODEL, onProgress = () => {},
       if (start > f.size) { await fs.rm(part, { force: true }); done -= start; start = 0; }
       try {
         if (start < f.size) {
-          const res = await fetchImpl(model.base + f.name, { headers: start ? { Range: `bytes=${start}-` } : {}, signal, redirect: 'follow' });
+          const res = await fetchImpl(f.url ?? model.base + f.name, { headers: start ? { Range: `bytes=${start}-` } : {}, signal, redirect: 'follow' });
           // 206: resuming. 200: the server sent it all, so start over. 416: what's there is already complete or wrong.
           if (res.status === 416) { await fs.rm(part, { force: true }); done -= start; onProgress({ done, total }); throw fail('network', 'Range not satisfiable'); }
           if (!res.ok || !res.body) throw fail('network', `HTTP ${res.status}`);

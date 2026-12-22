@@ -96,4 +96,29 @@ for (const linux of [true, false]) {
   assert.equal(out.played(), null);
   assert.ok(out.finished('replacement'));
 }
+{ // A fast call: they talk over her, so she waits in the middle of a word, then goes on or stops without a last bit of it.
+  const calls = [], clock = { t: 0 }; let gain;
+  class AudioContext {
+    constructor() { this.state = 'running'; this.destination = {}; }
+    get currentTime() { return clock.t; }
+    resume() { calls.push('resume'); this.state = 'running'; return Promise.resolve(); }
+    suspend() { calls.push('suspend'); this.state = 'suspended'; return Promise.resolve(); }
+    createGain() { const g = { value: 1, cancelScheduledValues: noop, setValueAtTime: noop, linearRampToValueAtTime: noop }; gain ??= g; return { gain: g, connect: noop }; } // the first one fades her in and out, the second is the volume
+    createAnalyser() { return { connect: noop, getFloatTimeDomainData: noop }; }
+    createBuffer(_c, n, rate) { return { duration: n / rate, getChannelData: () => new Float32Array(n) }; }
+    createBufferSource() { return { connect: noop, stop: noop, start: noop }; }
+  }
+  const window = { Roamie: {} };
+  vm.runInNewContext(src, { window, AudioContext, Float32Array, Math, Set, atob: (s) => Buffer.from(s, 'base64').toString('latin1') });
+  const out = window.Roamie.voiceOut;
+  out.handle({ id: 'call-1', rate: 44100, pcm: chunk });
+  assert.equal(out.id(), 'call-1');
+  out.hold(true); out.hold(true);
+  out.handle({ id: 'call-1', rate: 44100, pcm: chunk });
+  assert.deepEqual(calls, ['suspend'], 'a chunk that comes while she waits does not start her again');
+  out.hold(false); assert.deepEqual(calls, ['suspend', 'resume']);
+  out.hold(true); out.stop();
+  assert.equal(gain.value, 0, 'stopped while waiting: silent at once');
+  assert.equal(calls.at(-1), 'resume', 'and the next reply can be heard');
+}
 console.log('voiceout tests: passed');

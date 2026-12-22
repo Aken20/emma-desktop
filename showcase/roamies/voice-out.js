@@ -10,6 +10,7 @@
   const ADAPT = !!window.ROAMIE_LINUX, MAX_LEAD = 1, JITTER = 0.5;
   let lead = LEAD, late = false;
   let ac = null, out = null, meter = null, buf = null, id = null, endAt = 0, lv = 0;
+  let held = false; // a fast call: they began to talk over her, so she waits (call-mic.js)
   const live = new Set();
   // How fast the voice talks (characters a second), learned from each whole reply: its audio length against how much
   // text it said. Drawings pace their marks to it (ink.js).
@@ -46,7 +47,7 @@
       vol = ac.createGain(); vol.gain.value = volume;
       out.connect(meter); meter.connect(vol); vol.connect(ac.destination);
     }
-    if (ac.state !== 'running') ac.resume().catch(() => {});
+    if (ac.state !== 'running' && !held) ac.resume().catch(() => {});
     return ac;
   };
 
@@ -58,11 +59,21 @@
     return b;
   };
 
+  // Waits in the middle of a word, or goes on from there. The audio clock stops meanwhile, so played() stays right.
+  const hold = (on) => {
+    if (held === on) return;
+    held = on;
+    if (ac) (on ? ac.suspend() : ac.resume()).catch(() => {});
+  };
+
   const stop = () => {
     if (id) isOver(id);
     id = null; endAt = 0;
+    const waited = held;
+    hold(false);
     if (!ac || !live.size) return;
     const t = ac.currentTime;
+    if (waited) out.gain.value = 0; // she was silent already: no last bit of it now
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 0.04);
     for (const s of live) { try { s.stop(t + 0.05); } catch { /* not started */ } }
     live.clear();
@@ -106,6 +117,9 @@
     cps: () => rate,
     // Seconds of the current reply heard so far (waits for chunks that came late don't count), or null with none.
     played,
+    hold,
+    // The reply being said (or the last one), as the brain named it.
+    id: () => id,
     // A reply is still being said: more of it is coming, or some is still sounding.
     speaking() { return id != null && (!over.has(id) || this.playing()); },
     // The feeling in what's being said right now (null: none, or nothing playing).

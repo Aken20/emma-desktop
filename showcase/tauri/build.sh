@@ -12,7 +12,8 @@ cp -R ../roamies ../onboarding ../panel dist/
 TARGET=""; prev=""; for a in "$@"; do [ "$prev" = "--target" ] && TARGET="$a"; prev="$a"; done
 MODE="${1:-}"; [ $# -gt 0 ] && shift
 ../tauri/sidecar/fetch-node.sh ${TARGET:+"$TARGET"}
-# Windows helpers: voice (Parakeet speech on the PC) and hands (windows, capture, UI Automation, OCR); macOS
+# Windows helpers: voice (Parakeet speech on the PC), hands (windows, capture, UI Automation, OCR) and calls (her voice
+# in fast calls); macOS
 # builds its Swift twins in build.rs. Linux has the voice helper only (the same Rust one as Windows).
 # Always optimised: a debug voice build is far too slow at reading speech.
 TRIPLE="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
@@ -26,7 +27,7 @@ case "$TRIPLE" in
     mkdir -p src-tauri/vcruntime
     sys32="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32"
     for dll in msvcp140.dll msvcp140_1.dll vcruntime140.dll vcruntime140_1.dll; do cp "$sys32/$dll" src-tauri/vcruntime/; done
-    for h in voice hands; do
+    for h in voice hands calls; do
       cargo build --release --locked --manifest-path "src-tauri/$h-win/Cargo.toml" --target "$TRIPLE"
       cp "src-tauri/$h-win/target/$TRIPLE/release/roamies-$h.exe" "src-tauri/binaries/roamies-$h-$TRIPLE.exe"
     done ;;

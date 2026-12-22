@@ -44,6 +44,9 @@ import { faviconFor, LIMITS } from './draw.mjs';
 import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain, stripNote, tourBeats, goalFrom, showcaseBeats } from './intro.mjs';
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
 import { LIVE_IDLE, LIVE_WAIT, liveLine, saysGoodbye, wantsLive } from './live.mjs';
+import { createCallMode } from './callmode.mjs';
+import { downloadSize, fetchFiles, filesReady, partsReady, partsSize, startParts } from './callparts.mjs';
+import { createTalker, talkerPrompt } from './talker.mjs';
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
@@ -145,11 +148,11 @@ const DEFAULTS = {
   efforts: {}, // how hard each model slot thinks: default, each heavy job, backup1, backup2 ('' = automatic, 'off', or a level)
   characterModel: '', // a full path to Emma's own .vrm model, drawn live on the desktop; '' means ~/Emma/Character/remi.vrm. Read by the shell (main.rs character_model), which hands the page that one file and no other
   notch: 'off', // where I appear: 'off' (beside the cursor, default), 'drop' (the capsule) or 'spread' (a Mac's notch; see notchMode)
-  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: 'remi', introDone: false,
+  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, fastCalls: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: 'remi', introDone: false,
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
   keepReplies: false, // replies, and the card, stay on screen until clicked away or Esc (#213)
   speechLang: 'auto', // the language talking is recognised in (macOS): 'auto' follows the Mac's language list, or a locale like 'ar-SA'
-  tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
+  tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini', 'voicestudio' (the VoiceStudio app on this computer) or 'phonon' (Maeve, on this computer)
   studioSpeak: 'short', // how much VoiceStudio says out loud: 'short', 'medium' or 'full' (it renders slower than real time)
   studioVoices: {}, // look → its VoiceStudio voice (a saved profile id; none: the selected engine's default voice)
   fishModel: FISH_CHOICES[0].id, // Drama 3 (most expressive) or S2.1 Pro (natural pace, cheaper)
@@ -258,6 +261,8 @@ const TTS = {
   gemini: { id: 'gemini', name: 'Gemini', secret: 'gemini-tts', site: 'aistudio.google.com' },
   // On this computer: no key, never falls back to a paid service when it isn't running.
   voicestudio: { id: 'voicestudio', name: 'VoiceStudio', local: true },
+  // On this computer too, the voice of fast calls (phonon.mjs). Windows only: the calls helper speaks it.
+  ...(process.platform === 'win32' && process.env.ROAMIES_CALLS ? { phonon: { id: 'phonon', name: 'Maeve', local: true } } : {}),
 };
 const tts = () => TTS[config.tts] ?? TTS.fish;
 // Which have a key to speak with: 'own' (saved for the voice), 'shared' (Gemini only: the AI's Gemini key, from the
@@ -295,7 +300,7 @@ const speech = createSpeaker({
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
     // VoiceStudio: said once a minute at most (it's local, so the reason is something they can fix now).
-    if (what?.provider === 'voicestudio') {
+    if (TTS[what?.provider]?.local) {
       if (Date.now() - voiceProblemAt < 60_000) return;
       voiceProblemAt = Date.now();
       if (panelOpen) panel();
@@ -1130,10 +1135,12 @@ let credsBaseUrl;
 
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
-function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
+// words: what they said, when text isn't it word for word (a fast call's talker put it in its own words). after: gets
+// what came of it; in a fast call, whoever asked, the talker tells them.
+function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null, words = null, after = tellInCall } = {}) {
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
-  running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
+  running = running.then(async () => { lastReply = ''; if (await prompt(text, image, note, byVoice, news, listenAfter, words, after) !== 'again') after({ reply: lastReply, failed: lastFailed, stopped: !!controller?.signal.aborted }); }).catch((e) => console.error('prompt', e))
     .finally(() => { if (--queued === 0) maybeCompact(); });
   return running;
 }
@@ -1542,6 +1549,7 @@ let autoTurn = null;
 // typed out and said (reply_said), so Roamies can't wake itself. Let go after a while in case that never comes.
 let wakeHeld = false, wakeHoldTimer = null;
 function holdWake(on) {
+  on ||= calls.on; // a fast call has the microphone
   clearTimeout(wakeHoldTimer); wakeHoldTimer = null;
   if (on) wakeHoldTimer = setTimeout(() => holdWake(busy), 3 * 60_000);
   if (on === wakeHeld) return;
@@ -1561,8 +1569,9 @@ function startLive(why) {
   // A safety net: whatever path a turn takes, a conversation with nothing going on for a minute is over (the overlay
   // would otherwise keep hiding what's heard).
   clearInterval(live.timer);
-  live.timer = setInterval(() => { if (busy || voiceBusy || saidPending) live.last = Date.now(); else if (Date.now() - live.last > LIVE_IDLE) endLive('idle'); }, 5000);
+  live.timer = setInterval(() => { if (busy || voiceBusy || saidPending || calls.on) live.last = Date.now(); else if (Date.now() - live.last > LIVE_IDLE) endLive('idle'); }, 5000);
   logLine('live', { start: why });
+  if (fastOK()) calls.prepare().catch(() => {});
   ui({ kind: 'live', on: true, spoken: VOICE_ON() });
 }
 function endLive(why) {
@@ -1570,7 +1579,76 @@ function endLive(why) {
   logLine('live', { end: why, turns: live.turns, secs: Math.round((Date.now() - live.startedAt) / 1000) });
   clearInterval(live.timer);
   Object.assign(live, { on: false, ending: false, waiting: false, timer: null });
+  calls.end(why);
   ui({ kind: 'live', on: false });
+}
+
+// ---------- fast calls (callmode.mjs) ----------
+// With "Fast calls" on, a live conversation is held by a quick talker that hears and speaks on this PC, and hands what
+// needs doing to the usual Emma (prompt), who has the tools and the safety rules. Until its programs are up, or if
+// they can't start, the conversation goes on the usual way.
+const CALLS_OK = process.platform === 'win32' && VOICE_OK && !!process.env.ROAMIES_CALLS;
+const CALL_WAIT = 2500; // how long their words may wait for the programs
+const CALL_LOAD = 30_000; // and how long a silence may
+const fastOK = () => CALLS_OK && !!config.fastCalls && config.provider === 'openrouter' && liveOK() && filesReady();
+let callTalk = []; // the end of a call the worker hasn't heard of: goes with the next request
+const talker = createTalker({ creds: async () => (await credsFor('openrouter')).accessToken, model: () => config.model, only: () => onlyFrom(process.env.EMMA_OPENROUTER_ONLY) });
+const calls = createCallMode({
+  start: ({ onGone }) => startParts({ helper: process.env.ROAMIES_CALLS, log: path.join(LOG_DIR, 'hearing.log'), onGone }),
+  talker, ui, log: logLine, mic: () => config.mic ?? '',
+  silent: () => say("I'm not getting any sound from your microphone. If you're talking, check that it isn't muted.", 'concerned'),
+  system: () => talkerPrompt({ name: lookName(), user: userName, facts: listFacts().slice(-30).map((f) => f.text), now: stampNow(), before: lastLines() }),
+  // The words that count as theirs are the ones they said, never the talker's version of them.
+  work: (request, talk) => new Promise((done) => {
+    const theirs = talk.filter((l) => l.startsWith('They: ')).map((l) => l.slice(6)).join('\n');
+    enqueue(`${request}\n(You're on a live call with them; a quick voice speaks for you and passed this on. Said since you last heard from it:\n${talk.join('\n')}\nDo it, then answer in one to three plain sentences: the voice tells them.)`, {
+      byVoice: true, words: theirs, after: ({ reply, failed, stopped }) => done(stopped ? null : failed ? `It failed. ${reply}` : reply || 'Done, with nothing more to say.'),
+    });
+  }),
+  stopWork: () => { if (busy) logLine('stopped', { by: 'said stop' }); controller?.abort(); ink.stop(busy); },
+  ended: (why, talk) => { callTalk = talk.slice(-12); holdWake(false); endLive(why === 'no microphone' ? 'no mic' : why); if (why === 'no microphone') say(micTrouble(process.platform, 'failed'), 'concerned'); },
+});
+/** Hands a live conversation to a call. False: not now, so the words go the usual way. */
+async function toCall(text, wait = CALL_WAIT) {
+  if (!live.on || live.ending || !fastOK() || pending.size) return false;
+  const ready = await Promise.race([calls.prepare().then(() => true, () => false), new Promise((r) => { setTimeout(r, wait, false); })]);
+  if (!ready || !live.on || !await calls.begin(text)) return false;
+  holdWake(true);
+  return true;
+}
+/** Nothing was said for a while. With the call's programs still loading that's no goodbye: wait for them, then go on. */
+async function quietNow() {
+  if (fastOK() && !calls.on && await toCall('', CALL_LOAD).catch(() => false)) return;
+  if (live.on && !calls.on && !live.heard && !busy) endLive('quiet');
+}
+function tellInCall({ reply, failed, stopped }) {
+  if (!calls.on || stopped || !reply.trim()) return;
+  calls.tell(`${failed ? "Something you were doing didn't work" : 'Something new, which they may not have asked for just now'}:\n${reply}\nTell them in one to three short spoken sentences.`);
+}
+/** How the conversation ended before this call, for the talker. */
+function lastLines() {
+  if (callTalk.length) return callTalk;
+  const text = (m) => (typeof m.content === 'string' ? m.content : m.content?.find?.((p) => p.type === 'text')?.text) ?? '';
+  return (session?.messages ?? []).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => [m.role, stripLive(text(m)).replace(/\s+/g, ' ').trim()])
+    .filter(([, t]) => t).slice(-6).map(([role, t]) => `${role === 'user' ? 'They' : 'You'}: ${t.slice(0, 300)}`);
+}
+// The switch in the settings: its files are fetched the first time it's turned on.
+// Her voice alone (Maeve on the Speaking page) is a small part of them. One download at a time: they share it.
+const callFiles = { status: '', pct: 0 }, maeveFiles = { status: '', pct: 0 };
+let fetching = Promise.resolve();
+async function getFiles(state, parts, here) {
+  if (state.status === 'downloading' || here()) return here();
+  Object.assign(state, { status: 'downloading', pct: 0 }); menu();
+  try {
+    await (fetching = fetching.catch(() => {}).then(() => fetchFiles({ parts, onProgress: ({ done, total }) => { const pct = Math.floor((done / total) * 100); if (pct !== state.pct) { state.pct = pct; panel(); } } })));
+    state.status = '';
+  } catch (e) { state.status = 'error'; logLine('call', { download: e.message }); }
+  menu();
+  return here();
+}
+const getCallFiles = () => getFiles(callFiles, undefined, filesReady);
+async function getMaeve() {
+  if (await getFiles(maeveFiles, ['voice'], () => partsReady(['voice'])) && tts().id === 'phonon' && await studioReady() && VOICE_ON()) speakLine('This is how I sound.');
 }
 // The agents' news waits for a quiet moment (desk.tick): nothing running or queued, not listening, the last reply
 // typed out and said (reply_said, or 90 s), no field open, and none of that changing for 1.5 s.
@@ -1584,9 +1662,9 @@ const desk = newsDesk({
 const stir = desk.stir;
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro;
-async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false) {
+async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false, words = null, after = undefined) {
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
-  turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
+  turnWords = words ?? (news || intro || String(text).startsWith('(') ? '' : String(text));
   nextMessageLearn(turnWords);
   skillsUsed.clear();
   // Retrying after a usage limit: the unanswered message is dropped from the conversation, and the next model is told.
@@ -1614,7 +1692,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // Voice: the socket opens now, while the model thinks; sentences are spoken as soon as each is ready. A turn the app
   // starts itself (a reminder, an agent's report, a focus nudge) is in Fish's long-reply model throughout if they chose so (#222).
   const byApp = !intro && (!!news || String(text).startsWith('(System'));
-  const voice = VOICE_ON() ? speech.start({ long: byApp && !!config.fishLongApp }) : (speech.stop(), null);
+  // In a fast call the talker has the voice: it tells them how this went (tellInCall).
+  const inCall = calls.on;
+  const voice = VOICE_ON() && !inCall ? speech.start({ long: byApp && !!config.fishLongApp }) : (inCall || speech.stop(), null);
   turnVoice = voice;
   if (voice && intro) guideVoices.add(voice.id);
   const spoken = voice && new SpeechText((t) => voice.say(t), speech.localOpts?.());
@@ -1662,7 +1742,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const onScreen = [takeQuizNote(), ink.listNote()].filter(Boolean).join(' '); // a quiz's score, lists changed on their cards
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
     const along = desk.along(text, { intro: !!intro, news: !!news, agentish });
-    const stamped = `[${stampNow()}] ${text}${onScreen ? `\n(${onScreen})` : ''}${along}`;
+    const talked = callTalk.length && !inCall ? `\n(Said in your live call with them just before this:\n${callTalk.join('\n')})` : '';
+    if (talked) callTalk = [];
+    const stamped = `[${stampNow()}] ${text}${talked}${onScreen ? `\n(${onScreen})` : ''}${along}`;
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because, fix: handoff.fix })}` : toAgent;
@@ -1761,8 +1843,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // Asked by voice and answered with a question: the overlay opens the mic once the reply has been typed and said.
     // A reminder nudge, with "Listen after reminders" on: the same hands-free listen, for "snooze 10 minutes".
     const liveNext = live.on && !live.ending && byVoice;
-    const listen = !stalled && !controller.signal.aborted && ((byVoice && autoListenOn() && listensAfter(lastReply, config.listenEvery)) || liveNext || (listenAfter && snoozeListenOn())) ? { turn, speech: voice?.id ?? null } : null;
-    if (live.on && byVoice) { live.turns++; if (live.ending) endLive('bye'); else if (stalled || controller.signal.aborted) endLive('stopped'); }
+    const listen = !inCall && !stalled && !controller.signal.aborted && ((byVoice && autoListenOn() && listensAfter(lastReply, config.listenEvery)) || liveNext || (listenAfter && snoozeListenOn())) ? { turn, speech: voice?.id ?? null } : null;
+    if (live.on && byVoice && !inCall) { live.turns++; if (live.ending) endLive('bye'); else if (stalled || controller.signal.aborted) endLive('stopped'); }
     autoTurn = listen ? turn : null;
     rated = !stalled && !controller.signal.aborted && !!turnWords && learn.ok + learn.bad > 0;
     const rate = rated && learningOn();
@@ -1821,7 +1903,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   }
   if (retryNext) {
     const r = retryNext; retryNext = null; retryInfo = r.info;
-    enqueue(r.text, { image: r.image, note: r.note, byVoice: r.byVoice, listenAfter: r.listenAfter, news: r.news });
+    enqueue(r.text, { image: r.image, note: r.note, byVoice: r.byVoice, listenAfter: r.listenAfter, news: r.news, words, after });
+    return 'again'; // what comes of it is told then
   }
 }
 const STALL_MS = 120_000;
@@ -1838,6 +1921,7 @@ function ask(opts, signal) {
 function showAsk(opts, signal) {
   const id = `a${++askSeq}`;
   const to = onboarding ? ob : ui;
+  if (calls.on) calls.tell(`A card on the screen now needs their answer: "${String(opts.prompt ?? opts.placeholder ?? '').slice(0, 300)}" Ask them, in one short sentence, to look at the screen and answer it there. You can't take the answer by voice.`);
   // The setup guide has no buttons: its answer box takes a typed y.
   if (onboarding && opts.choices) opts = { ...opts, placeholder: `${opts.placeholder} Type y to allow.` };
   to({ kind: 'ask', id, ...opts });
@@ -2030,9 +2114,10 @@ async function setTts(id) {
   agentStale = true; // with no key for it yet, replies are written for bubbles until there is one
   await useTts(id);
   menu(); if (onboarding) obState();
+  if (id === 'phonon' && !partsReady(['voice'])) { getMaeve(); return; } // she says hello once she's here
   if (TTS[id].local) {
     if (!(await studioReady())) return;
-    if (!VOICE_ON()) return say('VoiceStudio is ready. Turn on Voice and text to hear it.', 'happy');
+    if (!VOICE_ON()) return say(`${TTS[id].name} is ready. Turn on Voice and text to hear it.`, 'happy');
   }
   if (VOICE_ON()) speakLine('This is how I sound.');
 }
@@ -2512,8 +2597,9 @@ function panelState() {
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
+    maeve: TTS.phonon ? { ready: partsReady(['voice']), status: maeveFiles.status, pct: maeveFiles.pct, size: `${Math.round(partsSize(['voice']) / 1e6)} MB` } : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveVoice: !!config.liveVoice, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveVoice: !!config.liveVoice, fastCalls: CALLS_OK ? { on: !!config.fastCalls, ready: filesReady(), status: callFiles.status, pct: callFiles.pct, size: `${Math.round(downloadSize() / 1e6)} MB`, model: config.provider === 'openrouter' } : null, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -2578,11 +2664,13 @@ const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecog
 let mics = { list: [], auto: '' };
 const micPick = () => send({ type: 'voice_mic', id: config.mic ?? '' });
 function onVoice(m) {
+  // A fast call has its own microphone (her window's): the talk keys do nothing more meanwhile.
+  if (calls.on && (m.type === 'voice' || (m.type === 'voice_state' && m.state === 'listening'))) { if (m.type !== 'voice') send({ type: 'listen_cancel' }); return; }
   if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); }
   // Live conversation: a take the wake word started begins one (when it's switched on); a listen after a reply that
   // ends with no words ends it (they went quiet, or pressed Esc).
   if (m.type === 'voice_state' && m.state === 'listening' && m.mode === 'wake') startLive('wake');
-  if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) endLive('quiet'); }, 800);
+  if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) quietNow(); }, 800);
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
   else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = { at: Date.now(), p: whereNow() };
   else if (m.type === 'voice' && m.text?.trim()) {
@@ -2591,7 +2679,9 @@ function onVoice(m) {
     live.heard = true; live.waiting = false;
     if (!live.on && wantsLive(m.text)) startLive('asked');
     else if (live.on && saysGoodbye(m.text)) live.ending = true;
-    onSpoken(m.text.trim(), m.area);
+    const words = m.text.trim();
+    if (m.area?.file || snap) onSpoken(words, m.area);
+    else toCall(words).then((ok) => { if (!ok) onSpoken(words, m.area); }).catch((e) => { console.error('call', e); onSpoken(words, m.area); });
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
   else if (m.type === 'voice_ready') {
@@ -2604,7 +2694,7 @@ function onVoice(m) {
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
   else if (m.type === 'voice_error') {
     if (m.code === 'nothing_heard' && snap) { snap.waitingVoice = false; return; }
-    if (m.code === 'nothing_heard' && live.on) { endLive('quiet'); return; } // the conversation just ran out: no telling-off
+    if (m.code === 'nothing_heard' && live.on) { quietNow(); return; } // the conversation just ran out: no telling-off
     if (m.code === 'model_missing') startVoiceDownload();
     else if (m.code === 'permission' && !MAC) {
       say('Windows is blocking the microphone. In the Privacy settings I just opened, turn on microphone access and "Let desktop apps access your microphone".', 'concerned');
@@ -2924,6 +3014,9 @@ async function onMenu(id, via) {
   else if (id === 'autolisten') { config.autoListen = !config.autoListen; saveConfig(); menu(); }
   else if (id === 'keepreplies') { config.keepReplies = !config.keepReplies; saveConfig(); ui({ kind: 'keep_replies', on: config.keepReplies }); menu(); }
   else if (id === 'livevoice') { config.liveVoice = !config.liveVoice; if (!config.liveVoice) endLive('off'); saveConfig(); agentStale = true; menu(); }
+  else if (id === 'fastcalls' && CALLS_OK) { config.fastCalls = !config.fastCalls; if (config.fastCalls) getCallFiles(); else { calls.end('off'); calls.release(); } saveConfig(); menu(); }
+  else if (id === 'fastcallsdl' && CALLS_OK) getCallFiles();
+  else if (id === 'maevedl' && TTS.phonon) getMaeve();
   else if (id === 'listenevery') { config.listenEvery = !config.listenEvery; saveConfig(); agentStale = true; menu(); }
   else if (id.startsWith('listensecs:') && LISTEN_SECS.includes(Number(id.slice(11)))) { config.listenSecs = Number(id.slice(11)); saveConfig(); menu(); }
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
@@ -3186,8 +3279,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     stayUi();
     if (config.avatarPin) ui({ kind: 'avatar_pin', ...config.avatarPin }); // pinned before a restart: back where they left it
     if (config.onboarded) ui({ kind: 'greet' });
+    if (calls.on) ui({ kind: 'call', on: true, mic: config.mic ?? '' }); // her window was made anew in the middle of a call
     agents.sync();
   } else if (m.type?.startsWith('ob_') || m.type?.startsWith('chat_') || m.type === 'set_keys' || m.type === 'set_actions' || m.type === 'set_login' || m.type === 'keybind_error') onGuide(m).catch((e) => console.error('guide', e));
+  else if (m.type?.startsWith('call_')) calls.onWindow(m);
   else if (m.type?.startsWith('voice')) onVoice(m);
   else if (m.type === 'snap') areaSnap();
   else if (m.type === 'write_tap') onWriteTap();
@@ -3197,7 +3292,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     autoTurn = null;
     logLine('auto_listen', { turn: m.turn, live: live.on });
     if (live.on) { live.waiting = true; live.heard = false; }
-    send({ type: 'listen', wait: live.on ? LIVE_WAIT : autoListenOn() ? listenSecs() : 8 });
+    // The programs for a fast call may be up by now: it takes over from here.
+    toCall('').catch(() => false).then((ok) => { if (!ok) send({ type: 'listen', wait: live.on ? LIVE_WAIT : autoListenOn() ? listenSecs() : 8 }); });
   }
   else if (m.type === 'feedback') { if (m.good === true) onFeedback('good', '', 'button'); else wrongButton().catch((e) => console.error('feedback', e)); }
   else if (m.type === 'reply_said') { live.last = Date.now(); if (!busy) { holdWake(false); saidPending = false; clearTimeout(saidCap); stir(); } }

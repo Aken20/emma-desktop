@@ -216,7 +216,7 @@
     if (kit.pw !== pw || kit.ph !== ph || renderer.domElement.width !== pw || renderer.domElement.height !== ph) { renderer.setPixelRatio(1); renderer.setSize(pw, ph, false); kit.pw = pw; kit.ph = ph; }
     const camera = () => { Object.assign(cam, { left: -ox / u, right: (w - ox) / u, top: oy / u, bottom: (oy - h) / u }); cam.top += me.sink; cam.bottom += me.sink; cam.updateProjectionMatrix(); };
     // At work me.calm is 0 and none of what she does at home shows; between the two it blends.
-    const c = me.calm, now = performance.now(), quiet = still(), talking = R.voiceOut?.playing?.(), mode = R.notch?.mode ?? null;
+    const c = me.calm, now = performance.now(), quiet = still(), talking = R.voiceOut?.playing?.(), mode = R.notch?.mode ?? R.call?.mode ?? null;
     if (talking || mode) usedAt = now;
     const p = c > 0 ? (brain ??= R.remiIdle?.make()).frame(quiet ? 0 : dt, { quiet: (now - usedAt) / 1000, away: (now - mouse.at) / 1000, mode, voice: talking ? R.voiceOut.level?.() ?? 0.4 : null, held: !!drag }) : null;
     vrm.humanoid.resetNormalizedPose(); vrm.scene.rotation.y = lerp(me.yaw, p?.yaw ?? 0, c);

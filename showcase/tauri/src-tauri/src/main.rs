@@ -1503,6 +1503,12 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
             .position(pos.x, pos.y)
             .inner_size(size.width, size.height)
             .initialization_script(init);
+        // Fast calls: her window hears them (roamies/call-mic.js), and only this window, only the microphone.
+        #[cfg(target_os = "windows")]
+        let b = b.on_permission_request(|_, kind| match kind {
+            tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+            _ => tauri::webview::PermissionResponse::Default,
+        });
         // Linux: a fixed size from the start, so it's never resizable as it maps (fix_overlay_size, #78).
         #[cfg(target_os = "linux")]
         let b = b.min_inner_size(size.width, size.height).max_inner_size(size.width, size.height);

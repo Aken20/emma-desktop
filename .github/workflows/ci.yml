@@ -73,6 +73,7 @@ jobs:
             showcase/tauri/src-tauri -> target
             showcase/tauri/src-tauri/voice-win -> target
             showcase/tauri/src-tauri/hands-win -> target
+            showcase/tauri/src-tauri/calls-win -> target
 
       # Copies the web files into dist/, bundles the sidecar, then `cargo build` (debug). On macOS this also
       # compiles the Swift helpers; on Windows it builds the voice and hands helpers first, on Linux the voice helper
@@ -105,6 +106,10 @@ jobs:
       - name: Test the Linux voice helper
         if: runner.os == 'Linux'
         run: cargo test --release --locked --manifest-path src-tauri/voice-win/Cargo.toml
+
+      - name: Test the Windows calls helper
+        if: runner.os == 'Windows'
+        run: cargo test --release --locked --manifest-path src-tauri/calls-win/Cargo.toml --target x86_64-pc-windows-msvc
 
       - name: Test the Windows voice helper
         if: runner.os == 'Windows'

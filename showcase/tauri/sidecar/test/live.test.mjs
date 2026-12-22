@@ -28,17 +28,18 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.match(side, /const liveNext = live\.on && !live\.ending && byVoice/, 'it listens again after each spoken reply');
   assert.match(side, /wait: live\.on \? LIVE_WAIT/, 'for the live wait');
   assert.match(side, /endLive\('esc'\)/, 'Esc ends it');
-  assert.match(side, /m\.code === 'nothing_heard' && live\.on\) \{ endLive\('quiet'\)/, 'silence ends it');
+  assert.match(side, /m\.code === 'nothing_heard' && live\.on\) \{ quietNow\(\)/, 'silence ends it');
+  assert.match(side, /if \(fastOK\(\) && !calls\.on && await toCall\('', CALL_LOAD\)[^\n]*\n  if \(live\.on && !calls\.on && !live\.heard && !busy\) endLive\('quiet'\)/, "unless a fast call's programs are still loading");
   assert.match(side, /\$\{liveLine\(live\)\}/, 'the model is told');
   assert.match(side, /if \(notReady\) \{ endLive\('not ready'\)/, 'a request that cannot run ends it');
   assert.match(side, /Date\.now\(\) - live\.last > LIVE_IDLE\) endLive\('idle'\)/, 'and so does a minute of nothing');
-  assert.match(side, /if \(busy \|\| voiceBusy \|\| saidPending\) live\.last = Date\.now\(\)/, 'a reply still being said is not nothing going on');
+  assert.match(side, /if \(busy \|\| voiceBusy \|\| saidPending \|\| calls\.on\) live\.last = Date\.now\(\)/, 'a reply still being said is not nothing going on');
   const ready = [side.match(/const voiceConfig = [\s\S]*?\n};/)[0], side.match(/const micPick = [\s\S]*?\n}/)[0]].join('\n');
   for (const wakeHeld of [true, false]) {
     const sent = [];
     vm.runInNewContext(`${ready}\nonVoice({ type: 'voice_ready' })`, {
       config: { voice: true, wakeWord: true, wakeName: 'Jarvis', mic: 'USB' }, WAKE_OK: true, VOICE_OK: true, wakeName,
-      NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld, send: m => sent.push(m),
+      NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld, calls: { on: false }, send: m => sent.push(m),
     });
     assert.deepEqual(sent.map(m => m.type), [...(wakeHeld ? ['wake_hold'] : []), 'voice_mic', 'voice_config', 'pill']);
     assert.equal(sent.find(m => m.type === 'voice_mic').id, 'USB');
@@ -49,7 +50,7 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   const sent = [];
   vm.runInNewContext(`${ready}\nvoiceConfig()`, {
     config: { voice: true, wakeWord: true }, WAKE_OK: true, VOICE_OK: true, wakeName,
-    NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld: false, send: m => sent.push(m),
+    NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld: false, calls: { on: false }, send: m => sent.push(m),
   });
   assert.equal(sent.find(m => m.type === 'voice_config').wakeName, 'Emma');
   const panel = rd('../../../panel/panel.js');
