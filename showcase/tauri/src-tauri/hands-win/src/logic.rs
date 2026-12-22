@@ -315,11 +315,21 @@ const RISKY_CJK: &[&str] = &[
 ];
 
 pub fn risky(s: &str) -> bool {
-    if RISKY_CJK.iter().any(|w| s.contains(w)) {
-        return true;
-    }
+    RISKY_CJK.iter().any(|w| s.contains(w)) || has_word(s, &risky_words())
+}
+
+/// Dropping something here could delete it (a bin), or do what a risky button does ("slide to pay").
+/// Kept in sync with isRiskyDrop in sidecar/safety.mjs.
+pub fn risky_drop(s: &str) -> bool {
+    let bins = ["trash", "recycle bin", "rubbish bin", "rubbish", "garbage", "wastebasket", "deleted", "bin", "gelöscht", "gelöschte", "supprimés", "eliminados", "eliminati", "excluídos", "verwijderd", "verwijderde", "papelera", "corbeille", "papierkorb", "cestino", "lixeira", "prullenbak", "tong sampah"];
+    ["回收站", "资源回收筒", "資源回收筒", "废纸篓", "垃圾桶", "ごみ箱", "ゴミ箱", "휴지통", "المحذوفات", "المهملات", "حذف", "إرسال", "دفع", "شراء", "تحويل"].iter().any(|w| s.contains(w))
+        || has_word(s, &bins.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+        || risky(s)
+}
+
+fn has_word(s: &str, words: &[String]) -> bool {
     let l: Vec<char> = s.to_lowercase().chars().collect();
-    risky_words().iter().any(|w| {
+    words.iter().any(|w| {
         let p: Vec<char> = w.chars().collect();
         (0..(l.len() + 1).saturating_sub(p.len())).any(|i| {
             l[i..i + p.len()] == p[..] && (i == 0 || !l[i - 1].is_alphabetic()) && l.get(i + p.len()).is_none_or(|c| !c.is_alphabetic())
@@ -329,7 +339,7 @@ pub fn risky(s: &str) -> bool {
 
 /// The waits (by index) that come right after a click or key, so they can end once the page has reacted.
 pub fn react_waits(dos: &[&str]) -> Vec<usize> {
-    let reacts = ["click", "click_text", "press_button", "key", "click_at", "choose", "hover"];
+    let reacts = ["click", "click_text", "press_button", "key", "click_at", "choose", "hover", "drag"];
     (1..dos.len()).filter(|&i| dos[i] == "wait" && reacts.contains(&dos[i - 1])).collect()
 }
 
@@ -827,6 +837,10 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("but not where the person moved it", !still_types_there(true, false, true, false, false)),
         ("nor into a password box that wasn't the field", !still_types_there(true, false, false, false, true) && still_types_there(true, false, false, true, true)),
         ("nor in another window of the same app", !still_types_there(false, true, false, false, false)),
+        ("a bin is a risky place to drop on", ["Trash", "Recycle Bin", "Bin", "Deleted Items", "Papierkorb", "Bin (3)", "Move to bin", "Gelöschte Elemente", "Éléments supprimés", "سلة المحذوفات", "إرسال", "Slide to pay"].iter().all(|s| risky_drop(s))),
+        ("a list, a folder or a slider is not", !["Done", "Documents", "In progress", "Volume", "Cabinet", "Binders"].iter().any(|s| risky_drop(s))),
+        ("a file is held by its name, a card by its middle", hold_at(CT_EDIT, 220.0) == 10.0 && hold_at(CT_TEXT, 12.0) == 6.0 && hold_at(CT_LISTITEM, 600.0) == 24.0 && hold_at(CT_BUTTON, 200.0) == 100.0),
+        ("a carry starts and ends still, and takes a moment", carry_at(0.0) == 0.0 && carry_at(1.0) == 1.0 && carry_at(0.5) == 0.5 && carry_at(0.05) < 0.01 && carry_ms(0.0) == 400 && carry_ms(9000.0) == 1400),
         ("long scrolled-off text keeps its start and end", offscreen_text((0..50).map(|i| (i as f64, format!("line number {i}"))).collect(), 100).last().map(String::as_str) == Some("line number 49")),
     ]
 }
@@ -836,6 +850,28 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
 /// touched nothing meanwhile and it isn't a password box they weren't asked about.
 pub fn still_types_there(same_window: bool, same_field: bool, touched: bool, was_password: bool, is_password: bool) -> bool {
     same_window && (same_field || (!touched && (was_password || !is_password)))
+}
+
+/// How long carrying something this far (in points) takes, in ms: quick enough not to bore, slow enough to follow.
+pub fn carry_ms(distance: f64) -> u64 {
+    (300.0 + distance * 0.9).clamp(400.0, 1400.0) as u64
+}
+
+/// Where to take hold of something `wide` points across: a file's name or a line of text by its first letters (the
+/// rest of its row is often empty, and dragging from there selects instead), a list row by its picture, else the middle.
+pub fn hold_at(ct: i32, wide: f64) -> f64 {
+    let near = match ct {
+        CT_TEXT | CT_EDIT => 10.0,
+        CT_LISTITEM | CT_DATAITEM => 24.0,
+        _ => wide,
+    };
+    near.min(wide / 2.0)
+}
+
+/// How far along a carry is (0 to 1) at a share of its time: slow, quick, slow, as the character's hand moves.
+pub fn carry_at(u: f64) -> f64 {
+    let u = u.clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
 }
 
 /// ROAMIES_LEAD as milliseconds: a whole number, at most 400; anything else is no wait.

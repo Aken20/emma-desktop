@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
 
 fn ms(n: u64) {
     sleep(Duration::from_millis(n));
@@ -81,6 +81,190 @@ pub fn click(x: f64, y: f64) {
     ms(40);
     send(&[mouse_input(MOUSEEVENTF_LEFTUP, 0)]);
     ms(40);
+}
+
+fn cursor() -> (i32, i32) {
+    let mut p = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+fn left_down() -> bool {
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0 }
+}
+
+/// Lets go of the left button at a screen pixel. The move and the letting go are one input, so nothing the person
+/// does with the mouse can come in between and leave what is held somewhere else.
+fn let_go(x: i32, y: i32) -> bool {
+    let m = |i| unsafe { GetSystemMetrics(i) } as f64;
+    let part = |v: i32, from: f64, size: f64| ((v as f64 - from) * 65535.0 / (size - 1.0).max(1.0)).round() as i32;
+    let (dx, dy) = (part(x, m(SM_XVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN)), part(y, m(SM_YVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN)));
+    let to = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, ..Default::default() } } };
+    // First back, so that the app sees it leave where it was; then for sure there, and up.
+    send(&[to]);
+    ms(40);
+    let down = left_down();
+    if down {
+        send(&[to, mouse_input(MOUSEEVENTF_LEFTUP, 0)]);
+    }
+    down
+}
+
+/// How a drag that was cut short ended.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Freed {
+    /// It went back to where it was picked up, and was let go there.
+    Back,
+    /// The button was up already: the person let go of it on the way.
+    Earlier,
+    /// Windows didn't let anything through (its own prompt or lock screen came up): the button may still be down.
+    Unsure,
+}
+
+/// Takes what is held back to this screen pixel and lets go of it there. A button that can't be read is not taken for
+/// one that is up: it waits up to `wait` ms for Windows to let it through again.
+pub fn put_back(x: i32, y: i32, wait: u64) -> Freed {
+    let end = Instant::now() + Duration::from_millis(wait);
+    let mut tried = false;
+    loop {
+        if input_reaches() {
+            if !left_down() {
+                return if tried { Freed::Back } else { Freed::Earlier };
+            }
+            tried = let_go(x, y) || tried;
+            ms(20);
+            if input_reaches() && !left_down() {
+                return if tried { Freed::Back } else { Freed::Earlier };
+            }
+        }
+        if Instant::now() > end {
+            send(&[mouse_input(MOUSEEVENTF_LEFTUP, 0)]);
+            return Freed::Unsure;
+        }
+        ms(100);
+    }
+}
+
+// Around the carrying itself: the button goes down DOWN_MS after the step begins, at LIFT_MS it is lifted a little, and
+// at GRIP_MS it sets off: an app needs that moment to see that something is being dragged (without it the first drag in
+// a window was lost). It rests over its place for DROP_MS before it is let go.
+const DOWN_MS: u64 = 40;
+const LIFT_MS: u64 = 120;
+const GRIP_MS: u64 = 380;
+const DROP_MS: u64 = 260;
+const LIFT_PX: f64 = 10.0;
+/// How long the app may take to say what is at the place to drop on. No answer: it goes back.
+const LOOK_MS: u64 = 1200;
+/// How long it keeps trying to let go when Windows lets nothing through.
+const FREE_MS: u64 = 15_000;
+
+/// Holds the left button at one screen pixel, carries to another and lets go there, if `may_drop` allows it (given
+/// what the place says it is by then: some bins only show up while something is dragged).
+/// The person touching the mouse or a key ends it, and so does the window moving: then it goes back to where it was
+/// picked up and is let go there. The button is up again whichever way this returns. "held" and "free" tell the
+/// sidecar when the button is down, in case this helper is stopped in between.
+/// The error says what happened, and how it ended.
+fn carry(from: (i32, i32), to: (i32, i32), takes: u64, moved: impl Fn() -> bool, look: impl Fn() -> Vec<String> + Send + 'static, may_drop: impl Fn(&[String]) -> Result<(), String>) -> Result<(), (String, Freed)> {
+    let touch = || "the user used the mouse or keyboard".to_string();
+    let _ = unsafe { SetCursorPos(from.0, from.1) };
+    ms(DOWN_MS);
+    if cursor() != from || left_down() {
+        return Err((touch(), Freed::Back));
+    }
+    progress(json!({ "ev": "held", "from": [from.0, from.1] }));
+    send(&[mouse_input(MOUSEEVENTF_LEFTDOWN, 0)]);
+    ms(15);
+    // Moving the cursor with SetCursorPos doesn't count as input, so from here on any new input is the person's.
+    let ours = last_input();
+    let check = |at: (i32, i32)| {
+        let c = cursor();
+        if (c.0 - at.0).abs() > 2 || (c.1 - at.1).abs() > 2 || last_input() != ours || !left_down() {
+            return Err(touch());
+        }
+        if moved() { Err("the window itself moved".to_string()) } else { Ok(()) }
+    };
+    let rest = |at: (i32, i32), long: u64| -> Result<(), String> {
+        let start = Instant::now();
+        while start.elapsed().as_millis() < long as u128 {
+            // A pixel to and fro: some apps only notice what is over them while it moves.
+            let _ = unsafe { SetCursorPos(at.0 + (start.elapsed().as_millis() / 40 % 2) as i32, at.1) };
+            ms(12);
+            check(at)?;
+        }
+        let _ = unsafe { SetCursorPos(at.0, at.1) };
+        Ok(())
+    };
+    let run = || -> Result<(), String> {
+        // Held still first, so that it is a grip and not yet a move.
+        let start = Instant::now();
+        while start.elapsed().as_millis() < (LIFT_MS - DOWN_MS - 15) as u128 {
+            ms(12);
+            check(from)?;
+        }
+        let (dx, dy) = ((to.0 - from.0) as f64, (to.1 - from.1) as f64);
+        let k0 = (LIFT_PX / dx.hypot(dy).max(1.0)).min(0.5);
+        let place = |k: f64| (from.0 + (dx * k).round() as i32, from.1 + (dy * k).round() as i32);
+        for i in 1..=5 {
+            let at = place(k0 * i as f64 / 5.0);
+            let _ = unsafe { SetCursorPos(at.0, at.1) };
+            ms(12);
+            check(at)?;
+        }
+        rest(place(k0), GRIP_MS - LIFT_MS - 60)?;
+        // What is at the place, asked on the side and while it is on its way: some bins only show up once something is
+        // dragged, and what is held can hide them. The person must be able to stop it while the app thinks.
+        let (tell, told) = std::sync::mpsc::channel();
+        let aside = |f: Box<dyn FnOnce() + Send>| std::thread::Builder::new().spawn(f).map(drop).map_err(|_| "Windows is too busy".to_string());
+        aside(Box::new(move || drop(tell.send(look()))))?;
+        let start = Instant::now();
+        loop {
+            let u = (start.elapsed().as_millis() as f64 / takes as f64).min(1.0);
+            let k = carry_at(u);
+            let at = place(k0.max(k));
+            let _ = unsafe { SetCursorPos(at.0, at.1) };
+            ms(12);
+            check(at)?;
+            if u >= 1.0 {
+                break;
+            }
+        }
+        rest(to, DROP_MS)?;
+        // And what answers there now, after it had time to notice what hangs over it. That one it must say; the long look
+        // only counts if the app was quick enough.
+        let (tell2, told2) = std::sync::mpsc::channel();
+        aside(Box::new(move || drop(tell2.send(names_at(to.0, to.1)))))?;
+        let start = Instant::now();
+        let (mut names, mut under) = (None, None);
+        while names.is_none() || under.is_none() {
+            names = names.or_else(|| told2.try_recv().ok());
+            under = under.or_else(|| told.try_recv().ok());
+            if start.elapsed().as_millis() > LOOK_MS as u128 {
+                break;
+            }
+            rest(to, 12)?;
+        }
+        let Some(mut names) = names else { return Err("the app didn't say what is at the place to drop it".into()) };
+        names.extend(under.unwrap_or_default());
+        may_drop(&names)?;
+        check(to)
+    };
+    let r = run();
+    let end = if r.is_ok() {
+        send(&[mouse_input(MOUSEEVENTF_LEFTUP, 0)]);
+        ms(15);
+        // Something of Windows' own came up at that very moment: make sure of it.
+        if input_reaches() && !left_down() { Freed::Back } else { put_back(from.0, from.1, FREE_MS) }
+    } else {
+        put_back(from.0, from.1, FREE_MS)
+    };
+    if end != Freed::Unsure {
+        progress(json!({ "ev": "free" }));
+    }
+    ms(40);
+    match r {
+        Ok(()) if end == Freed::Unsure => Err(("Windows showed something of its own".into(), end)),
+        r => r.map_err(|why| (why, end)),
+    }
 }
 
 /// Turns the wheel at a spot: notches up (positive) or down, and right (positive) or left.
@@ -188,8 +372,12 @@ struct Ctx {
     i: usize,
     clicked_spot: bool,
     switched: bool,
+    /// Steps that ran before this plan was taken up again, for the numbers in messages.
+    first: usize,
     /// A step ended without doing what it was asked, though the run went on.
     missed: bool,
+    /// A drag that needs the person's yes first: what is really at its two ends, for the sidecar to ask about.
+    ask: std::cell::RefCell<Option<Value>>,
 }
 
 fn s_str<'a>(s: &'a Value, k: &str) -> Option<&'a str> {
@@ -207,19 +395,34 @@ fn center(r: &Rect) -> (f64, f64) {
 fn walk(w: &Win) -> Vec<(Node, Value)> {
     Tree::of_window(w).walk(w.r, 260)
 }
+/// A small picture around a screen pixel as a short code, to tell whether the same thing is still there.
+fn picture_at((x, y): (i32, i32)) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let r = windows::Win32::Foundation::RECT { left: x - 40, top: y - 40, right: x + 40, bottom: y + 40 };
+    crate::capture::grab_screen(r).map(|s| s.rgba).hash(&mut h);
+    format!("{:x}", h.finish())
+}
 fn page_lines(w: &Win, cap: usize) -> Vec<String> {
     page_text(Tree::of_window(w).scan_text(w.r).0, cap)
 }
 
 impl Ctx {
     fn n(&self) -> usize {
-        self.i + 1
+        self.first + self.i + 1
     }
     fn busy(&self) -> String {
         format!("Step {}: needs the real mouse, but the user was typing or using the mouse, so I didn't take over (their keys would have gone into {}). Nothing after it ran. Tell them, and offer to finish when they're free.", self.n(), self.w.app)
     }
     fn stop(&self, msg: String) -> ! {
-        out(json!({ "ok": false, "error": msg, "done": self.done }))
+        let mut r = json!({ "ok": false, "error": msg, "done": self.done });
+        if let Some(ask) = self.ask.take() {
+            r["ask"] = ask;
+            r["at"] = self.i.into();
+            r["window"] = self.w.id.into();
+            r["switched"] = self.switched.into();
+        }
+        out(r)
     }
     fn tree(&self) -> Tree {
         Tree::of_window(&self.w)
@@ -263,6 +466,9 @@ impl Ctx {
     /// checked again: here that the control is still there (its old place may show something else by now), the rest
     /// by the step itself.
     fn emit_step(&self, what: &str, e: Option<&Node>, at: Option<(f64, f64)>, label: &str, text: Option<&str>) -> Result<(), String> {
+        self.emit_more(what, e, at, label, text, json!({}))
+    }
+    fn emit_more(&self, what: &str, e: Option<&Node>, at: Option<(f64, f64)>, label: &str, text: Option<&str>, more: Value) -> Result<(), String> {
         let name = || e.and_then(|e| unsafe { e.el.CurrentName() }.ok()).map(|n| n.to_string());
         let (was, called) = (e.and_then(|e| live_rect(&e.el)), if lead() > 0 { name() } else { None });
         let mut d = json!({ "ev": "step", "i": self.i, "do": what, "label": prefix(label, 60) });
@@ -282,6 +488,9 @@ impl Ctx {
         if wait > 0 {
             d["lead"] = wait.into();
         }
+        for (k, v) in more.as_object().into_iter().flatten() {
+            d[k.as_str()] = v.clone();
+        }
         progress(d);
         if wait > 0 {
             ms(wait);
@@ -293,6 +502,153 @@ impl Ctx {
                 return Err(format!("Step {}: \"{}\" changed into something else just before I got to it, so nothing was done. Call read_window to see what's there now.", self.n(), prefix(label, 60)));
             }
         }
+        Ok(())
+    }
+    /// One end of a drag: a control by id, visible words, or a spot (`pre` is "" for what is dragged, "to_" for where
+    /// it goes). Only what shows now: scrolling to one end would take the other away.
+    fn drag_end(&self, s: &Value, pre: &str) -> Result<(Option<Node>, Option<(f64, f64)>, String), String> {
+        let (n, key) = (self.n(), |k: &str| format!("{pre}{k}"));
+        if let (Some(x), Some(y)) = (s.get(key("x")).and_then(Value::as_f64), s.get(key("y")).and_then(Value::as_f64)) {
+            let global = s.get(key("global")).and_then(Value::as_bool) == Some(true);
+            return Ok((None, Some(if global { (x, y) } else { (self.w.r.x + x, self.w.r.y + y) }), String::new()));
+        }
+        if let Some(id) = s.get(key("id")) {
+            let Some((e, info)) = self.el(&json!({ "id": id })) else { return Err(format!("Step {n}: no control with id {id}. Call read_window again.")) };
+            // The sidecar says what it listed there: a list may have moved on since.
+            if s_str(s, &key("label")).is_some_and(|l| l != label_of(&info)) {
+                return Err(format!("Step {n}: that id is something else by now, so nothing was dragged. Call read_window again."));
+            }
+            return Ok((Some(e), None, label_of(&info)));
+        }
+        let q = s_str(s, &key("text")).unwrap_or("");
+        if q.is_empty() {
+            return Err(format!("Step {n}: drag needs what to drag (text, id, or x and y) and where to (to_text, to_id, or to_x and to_y)."));
+        }
+        let tree = self.tree();
+        let hit = match s_str(s, "near").filter(|v| pre.is_empty() && !v.is_empty()) {
+            Some(near) => self.near_hit(&tree, q, near)?,
+            None => tree.find_text(self.w.r, q, false, 8).into_iter().find(|m| click_match(m.1["match"].as_str().unwrap_or(""))).map(|m| (m.0, m.1["text"].as_str().unwrap_or("").to_string())),
+        };
+        let Some((e, text)) = hit else { return Err(format!("Step {n}: no visible text \"{q}\" in {}. Both ends of a drag must show at once: scroll first, or use x and y from a screenshot.", self.w.app)) };
+        Ok((Some(e), None, if text.is_empty() { q.to_string() } else { text }))
+    }
+    /// Holds the real mouse button on one thing and carries it to another place in the same window.
+    fn drag(&mut self, s: &Value) -> Result<(), String> {
+        let n = self.n();
+        let (a, a_at, a_label) = self.drag_end(s, "")?;
+        let (b, b_at, b_label) = self.drag_end(s, "to_")?;
+        if self.switched && (a_at.is_some() || b_at.is_some()) {
+            return Err(format!("Step {n}: another window came up since that screenshot, so its spots can't be used for a drag. Take a new screenshot first."));
+        }
+        self.real()?;
+        // In front means this very window: another one of the same app may lie over it.
+        if front_hwnd().0 as i64 != self.w.id {
+            force_front(crate::win::hwnd(self.w.id));
+            ms(200);
+        }
+        let rect = |e: &Option<Node>| e.as_ref().and_then(|e| live_rect(&e.el).or(e.r)).filter(|r| !r.is_empty());
+        let (ra, rb) = (rect(&a), rect(&b));
+        let hold = |e: &Option<Node>, r: &Option<Rect>| {
+            let rtl = right_to_left(crate::win::hwnd(self.w.id));
+            r.as_ref().map(|r| (hold_at(e.as_ref().map_or(0, |e| e.ct), r.w), r)).map(|(d, r)| (if rtl { r.max_x() - d } else { r.x + d }, r.mid_y()))
+        };
+        let (Some(from), Some(to)) = (a_at.or(hold(&a, &ra)), b_at.or(hold(&b, &rb))) else {
+            return Err(format!("Step {n}: one end of that drag isn't on the screen. Scroll until both show, or use x and y from a screenshot."));
+        };
+        for (x, y) in [from, to] {
+            if let Some(name) = window_at(x, y).and_then(|u| hands_off(&u.exe)) {
+                return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
+            }
+        }
+        // Never out of the window, nor onto one lying over it.
+        let within = |c: &Ctx| [from, to].iter().all(|p| c.w.r.contains(p.0, p.1) && root_at(p.0, p.1) == c.w.id as isize);
+        let outside = format!("Step {n}: I only drag inside one window, and one end of that drag isn't on {}'s own window. Nothing was dragged.", self.w.app);
+        if !within(self) {
+            return Err(outside);
+        }
+        let (pa, pb) = (pt_to_px(from.0, from.1), pt_to_px(to.0, to.1));
+        if (pa.0 - pb.0).abs() < 4 && (pa.1 - pb.1).abs() < 4 {
+            return Err(format!("Step {n}: both ends of that drag are the same spot, so nothing was dragged."));
+        }
+        // What the plan calls the two ends, and what really is there. Risky: it needs a yes to exactly that.
+        let ends = || {
+            let all = |label: &str, p: (i32, i32)| {
+                let mut v = vec![];
+                for l in std::iter::once(label.to_string()).chain(names_at(p.0, p.1)) {
+                    if !l.is_empty() && !v.contains(&l) {
+                        v.push(l);
+                    }
+                }
+                v
+            };
+            let (f, mut t) = (all(&a_label, pa), all(&b_label, pb));
+            for l in names_under(&self.w, to.0, to.1) {
+                if !t.contains(&l) {
+                    t.push(l);
+                }
+            }
+            (f, t)
+        };
+        let yes = s.get("approved").filter(|v| v.is_object()).cloned();
+        let named = |c: &Ctx| -> Result<(), String> {
+            let (f, t) = ends();
+            let risky: Vec<&String> = f.iter().chain(t.iter()).filter(|l| risky_drop(l)).collect();
+            if risky.is_empty() && s.get("ask").and_then(Value::as_bool) != Some(true) {
+                return Ok(());
+            }
+            // Something without a name is known by its place and its looks.
+            let looks = if f.is_empty() { picture_at(pa) } else { String::new() };
+            let ask = json!({ "from": f, "to": t, "risky": risky, "spots": [pa.0, pa.1, pb.0, pb.1], "looks": looks });
+            // The names around the two ends may change while the person decides (a clock, a counter); these may not.
+            let same = |y: &Value| y["from"][0] == ask["from"][0] && y["to"][0] == ask["to"][0] && ["risky", "spots", "looks"].iter().all(|k| y[*k] == ask[*k]);
+            if yes.as_ref().is_some_and(same) {
+                return Ok(());
+            }
+            *c.ask.borrow_mut() = Some(ask);
+            Err(format!("Stopped before dragging in {}: it could delete, pay, send or sign out, and the user hasn't said yes to that. Nothing was dragged.", c.w.app))
+        };
+        named(self)?;
+        let takes = carry_ms((to.0 - from.0).hypot(to.1 - from.1));
+        let there = |_: &Ctx| (front_hwnd().0 as isize, live_frame(self.w.id), last_input(), rect(&a).map(|r| r.ints()), rect(&b).map(|r| r.ints()));
+        let here = || (names_at(pa.0, pa.1), names_at(pb.0, pb.1));
+        let (before, was_here) = (there(self), here());
+        // Spots, not whole rows: her finger goes where the mouse does.
+        let dot = |p: (f64, f64)| [p.0 as i64 - 6, p.1 as i64 - 6, 12, 12];
+        self.emit_more("drag", a.as_ref(), Some(from), &a_label, None, json!({ "bounds": dot(from), "drop": dot(to), "from": [pa.0, pa.1], "grip": GRIP_MS, "carry": takes }))?;
+        if there(self) != before {
+            return Err(format!("Step {n}: something moved in {}, or the user used the mouse or keyboard, just before the drag, so nothing was dragged. Look again first.", self.w.app));
+        }
+        if !within(self) {
+            return Err(outside);
+        }
+        if here() != was_here {
+            return Err(format!("Step {n}: what is at one end of the drag in {} changed just before it, so nothing was dragged. Look again first.", self.w.app));
+        }
+        let (id, frame) = (self.w.id, live_frame(self.w.id));
+        let may_drop = |names: &[String]| {
+            if root_at(to.0, to.1) != id as isize || front_hands_off().is_some() {
+                return Err("something else came in front of the place to drop it".to_string());
+            }
+            // A yes covers what it was asked about, not a bin that shows up later.
+            let known = |l: &String| yes.as_ref().is_some_and(|y| ["from", "to"].iter().any(|k| y[*k].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(l)))));
+            match names.iter().find(|l| risky_drop(l) && !known(l)) {
+                Some(l) => Err(format!("a place that says \"{}\" came up there", prefix(l, 60))),
+                None => Ok(()),
+            }
+        };
+        let w = self.w.clone();
+        carry(pa, pb, takes, || live_frame(id) != frame, move || names_under(&w, to.0, to.1), may_drop).map_err(|(why, end)| {
+            let end = match end {
+                Freed::Back => "so I took it back to where it was and let go there",
+                Freed::Earlier => "and that let go of it on the way, so it may have landed somewhere it shouldn't",
+                Freed::Unsure => "and I couldn't let go of it, so the mouse button may still be held: clicking once clears it",
+            };
+            format!("Step {n}: {why} in the middle of the drag, {end}. Look at the window before trying again, and tell the user.")
+        })?;
+        let or = |l: &str, p: (f64, f64)| if l.is_empty() { format!("{},{}", p.0 as i64, p.1 as i64) } else { format!("\"{}\"", prefix(l, 60)) };
+        self.done.push(format!("dragged {} to {} (check that it landed)", or(&a_label, from), or(&b_label, to)));
+        ms(150);
+        self.controls = walk(&self.w);
         Ok(())
     }
     /// Before the wait: takes the cursor for a step that will need it, so the wait ends when the step really acts.
@@ -1027,6 +1383,7 @@ impl Ctx {
                 }
                 self.done.push("waited".into());
             }
+            "drag" => self.drag(s)?,
             other => return Err(format!("Step {n}: unknown action {other}")),
         }
         Ok(())
@@ -1096,7 +1453,7 @@ pub fn act(arg: &str) -> ! {
     if !bg && !bring_to_front(&w) {
         out(json!({ "ok": false, "error": format!("Couldn't bring {} to the front, so nothing was typed or clicked. Ask the user to click its window once, then try again.", w.app), "done": [] }));
     }
-    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false, missed: false };
+    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: plan.get("switched").and_then(Value::as_bool) == Some(true), first: plan.get("first").and_then(Value::as_u64).unwrap_or(0) as usize, missed: false, ask: Default::default() };
     progress(json!({ "ev": "start", "window": win_info(&c.w), "steps": steps.len() }));
     let dos: Vec<&str> = steps.iter().map(|s| s_str(s, "do").unwrap_or("")).collect();
     let early = react_waits(&dos);
@@ -1140,7 +1497,7 @@ pub fn act(arg: &str) -> ! {
             }
             if front_pid() != Some(c.w.pid) && !bring_to_front(&c.w) {
                 let other = front_pid().map_or("another app".to_string(), |p| proc_names(p).0);
-                c.stop(format!("Step {}: {other} is in front instead of {}, so I stopped before typing into the wrong app.", i + 1, c.w.app));
+                c.stop(format!("Step {}: {other} is in front instead of {}, so I stopped before typing into the wrong app.", c.n(), c.w.app));
             }
         }
         if let Err(e) = c.step(s, what, &mut sig_before, &early) {
@@ -1153,7 +1510,7 @@ pub fn act(arg: &str) -> ! {
         }
     }
     // A click or key may have changed the page: hand back what's there now, so no read_window round trip is needed.
-    let changing = dos.iter().any(|d| ["click", "click_text", "press_button", "key", "click_at", "fill", "choose", "scroll", "set", "hover"].contains(d));
+    let changing = dos.iter().any(|d| ["click", "click_text", "press_button", "key", "click_at", "fill", "choose", "scroll", "set", "hover", "drag"].contains(d));
     if changing {
         // After a switch to a window the plan opened, show that one while it is still open.
         let w2 = c.switched.then(|| windows().into_iter().find(|x| x.id == c.w.id)).flatten().or_else(|| resolve(&c.target)).unwrap_or_else(|| c.w.clone());

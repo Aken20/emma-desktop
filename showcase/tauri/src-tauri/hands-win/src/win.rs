@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
-    GetAncestor, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW, WindowFromPoint, GA_ROOT,
+    GetAncestor, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, WS_EX_LAYOUTRTL, WS_EX_TOOLWINDOW, WindowFromPoint, GA_ROOT,
 };
 
 pub fn hwnd(id: i64) -> HWND {
@@ -206,6 +206,19 @@ pub fn elevated_above_me(pid: u32) -> bool {
     let el = token_elevated(h);
     let _ = unsafe { CloseHandle(h) };
     el == Some(true)
+}
+
+/// Input can be sent and the state of the mouse be trusted right now: not while Windows shows its own secure screen (a
+/// permission prompt, the lock screen), nor while a program that runs as administrator is in front.
+pub fn input_reaches() -> bool {
+    use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS};
+    let Ok(d) = (unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) }) else { return false };
+    let _ = unsafe { CloseDesktop(d) };
+    front_pid().is_none_or(|p| !elevated_above_me(p))
+}
+/// The window is laid out from right to left.
+pub fn right_to_left(h: HWND) -> bool {
+    unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL.0 != 0 }
 }
 
 /// Never point at Roamies itself (its overlay windows cover every screen).
