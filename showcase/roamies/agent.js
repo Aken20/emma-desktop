@@ -902,7 +902,7 @@
     // Emma, with her live model here, comes over whole instead (remi-body.js): body is set while she is away from her
     // disc, and pen.held keeps the disc from moving about meanwhile.
     const hand = { want: false, took: false, next: null, running: null, body: false, from: null, sent: false };
-    const canBody = () => k.look === 'remi' && !hand.running && (!pen.held || hand.body) && !!R.remiBody?.can();
+    const canBody = () => k.look === 'remi' && !hand.running && (hand.body || (!pen.held && pen.owner !== 'ink')) && !!R.remiBody?.can(); // 'ink': a drawing has the pen, or is waiting for it
     // Ends her visit at once and puts the disc back: a drawing wants the pen, or she can't go on (another look).
     const bodyStop = () => { if (!hand.body) return; const at = hand.from ? null : pen.home; penRelease(); if (at) api.place(...at); };
     const bodyStep = (s) => {

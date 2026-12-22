@@ -263,7 +263,8 @@ impl Ctx {
     /// checked again: here that the control is still there (its old place may show something else by now), the rest
     /// by the step itself.
     fn emit_step(&self, what: &str, e: Option<&Node>, at: Option<(f64, f64)>, label: &str, text: Option<&str>) -> Result<(), String> {
-        let was = e.and_then(|e| live_rect(&e.el));
+        let name = || e.and_then(|e| unsafe { e.el.CurrentName() }.ok()).map(|n| n.to_string());
+        let (was, called) = (e.and_then(|e| live_rect(&e.el)), if lead() > 0 { name() } else { None });
         let mut d = json!({ "ev": "step", "i": self.i, "do": what, "label": prefix(label, 60) });
         if let Some(f) = e.and_then(|e| live_rect(&e.el).or(e.r)) {
             d["bounds"] = json!(f.ints());
@@ -286,6 +287,10 @@ impl Ctx {
             ms(wait);
             if was.is_some() && e.is_some_and(|e| live_rect(&e.el).is_none()) {
                 return Err(format!("Step {}: \"{}\" went away just before I got to it, so nothing was done. Call read_window to see what's there now.", self.n(), prefix(label, 60)));
+            }
+            // A list can put another item in the same row: that one was never asked for, nor checked for being risky.
+            if name() != called {
+                return Err(format!("Step {}: \"{}\" changed into something else just before I got to it, so nothing was done. Call read_window to see what's there now.", self.n(), prefix(label, 60)));
             }
         }
         Ok(())
@@ -683,7 +688,10 @@ impl Ctx {
                         (a, b) => a.is_none() && b.is_none(),
                     };
                     let same_window = front_hwnd().0 as isize == front && front_pid() == Some(self.w.pid);
-                    if !still_types_there(same_window, same_field, last_input() != input, password, is_password) {
+                    let touched = last_input() != input;
+                    // A whole page or window has many places to type in: "the same" only if the person did nothing.
+                    let one_field = editable && focus_el.as_ref().is_some_and(|f| f.2 != CT_DOCUMENT);
+                    if !still_types_there(same_window, same_field && (one_field || !touched), touched, password, is_password) {
                         return Err(format!("Step {n}: the cursor moved somewhere else just before typing, so nothing was typed in {}. Ask the user, then try again.", self.w.app));
                     }
                 }
@@ -856,7 +864,11 @@ impl Ctx {
                 };
                 let to_end = s.get("to_end").and_then(Value::as_bool) == Some(true);
                 self.real_first()?;
+                let frame = live_frame(self.w.id);
                 self.emit_step("scroll", None, Some(p), if to_end { format!("{dir} to the end") } else { dir.clone() }.as_str(), None)?;
+                if lead() > 0 && live_frame(self.w.id) != frame {
+                    return Err(format!("Step {n}: {}'s window moved just before scrolling, so nothing was scrolled. Try again.", self.w.app));
+                }
                 self.real()?;
                 if to_end && (dir == "up" || dir == "down") {
                     // To the very end (or top): keep scrolling, giving a feed time to load more, until nothing changes.
@@ -904,8 +916,8 @@ impl Ctx {
                 let global = s.get("global").and_then(Value::as_bool) == Some(true);
                 let (gx, gy) = if global { (x, y) } else { (self.w.r.x + x, self.w.r.y + y) };
                 // The spot is only as good as what was there when it was picked: the same window in front, in the same
-                // place, and the same window under the point.
-                let there = |c: &Ctx| (front_hwnd().0 as isize, live_frame(c.w.id), root_at(gx, gy));
+                // place, the same window under the point, and nothing done by the person (who may have scrolled it).
+                let there = |c: &Ctx| (front_hwnd().0 as isize, live_frame(c.w.id), root_at(gx, gy), last_input());
                 let before = there(self);
                 self.emit_step("click_at", None, Some((gx, gy)), "", None)?;
                 if lead() > 0 {
@@ -913,7 +925,7 @@ impl Ctx {
                         return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
                     }
                     if there(self) != before {
-                        return Err(format!("Step {n}: something moved or opened in {} just before the click, so nothing was clicked. Take a new screenshot first.", self.w.app));
+                        return Err(format!("Step {n}: something moved in {}, or the user used the mouse or keyboard, just before the click, so nothing was clicked. Take a new screenshot first.", self.w.app));
                     }
                 }
                 click(gx, gy);
