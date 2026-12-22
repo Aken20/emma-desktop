@@ -11,23 +11,26 @@ const root = new URL('../../../', import.meta.url), read = (p) => fs.readFileSyn
 class Vec { constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); } set(x, y, z) { Object.assign(this, { x, y, z }); return this; } clone() { return new Vec(this.x, this.y, this.z); } copy(o) { return this.set(o.x, o.y, o.z); }
   sub(o) { return this.set(this.x - o.x, this.y - o.y, this.z - o.z); } addScaledVector(o, k) { return this.set(this.x + o.x * k, this.y + o.y * k, this.z + o.z * k); } multiplyScalar(k) { return this.set(this.x * k, this.y * k, this.z * k); }
   dot(o) { return this.x * o.x + this.y * o.y + this.z * o.z; } length() { return Math.hypot(this.x, this.y, this.z); } normalize() { return this.multiplyScalar(1 / (this.length() || 1)); } distanceTo(o) { return this.clone().sub(o).length(); }
-  applyQuaternion() { return this; } lerp(o, k) { return this.addScaledVector(o.clone().sub(this), k); } }
-class Quat { clone() { return new Quat(); } copy() { return this; } slerp() { return this; } invert() { return this; } multiply() { return this; } setFromUnitVectors() { return this; } }
-function world({ ready = true, reduced = false, theme = true } = {}) {
-  const at = { head: [0, 1.4], chest: [0, 1.15], spine: [0, 1], neck: [0, 1.3] };
-  for (const [s, k] of [['left', 1], ['right', -1]]) Object.assign(at, { [s + 'UpperArm']: [k * 0.1, 1.3], [s + 'LowerArm']: [k * 0.32, 1.3], [s + 'Hand']: [k * 0.53, 1.3], [s + 'IndexDistal']: [k * 0.65, 1.3] });
-  const bones = {}, bone = (n) => (at[n] ? (bones[n] ??= { quaternion: new Quat(), rotation: new Vec(), parent: { updateWorldMatrix() {}, getWorldQuaternion: () => new Quat() }, updateWorldMatrix() {}, getWorldPosition: (v) => v.set(...at[n], 0) }) : null);
+  applyQuaternion() { return this; } lerp(o, k) { return this.addScaledVector(o.clone().sub(this), k); } add(o) { return this.addScaledVector(o, 1); } crossVectors() { return this; } }
+class Quat { clone() { return new Quat(); } copy() { return this; } slerp() { return this; } invert() { return this; } multiply() { return this; } setFromUnitVectors() { return this; } setFromAxisAngle() { return this; } }
+function world({ ready = true, reduced = false, theme = true, stored = {} } = {}) {
+  const at = { hips: [0, 0.8], head: [0, 1.4], chest: [0, 1.15], spine: [0, 1], neck: [0, 1.3] };
+  for (const [s, k] of [['left', 1], ['right', -1]]) Object.assign(at, { [s + 'UpperLeg']: [k * 0.08, 0.75], [s + 'LowerLeg']: [k * 0.08, 0.4], [s + 'Foot']: [k * 0.08, 0.07], [s + 'UpperArm']: [k * 0.1, 1.3], [s + 'LowerArm']: [k * 0.32, 1.3], [s + 'Hand']: [k * 0.53, 1.3], [s + 'IndexDistal']: [k * 0.65, 1.3] });
+  const bones = {}, bone = (n) => (at[n] ? (bones[n] ??= { quaternion: new Quat(), rotation: new Vec(), position: new Vec(...at[n]), getWorldQuaternion: () => new Quat(), parent: { updateWorldMatrix() {}, getWorldQuaternion: () => new Quat() }, updateWorldMatrix() {}, getWorldPosition: (v) => v.set(...at[n], 0) }) : null);
   const faces = {}, log = { rest: 0, renders: 0, fail: 0 }, dom = { width: 0, height: 0 };
   const b = { V: { Vector3: Vec, Quaternion: Quat, OrthographicCamera: class { constructor() { this.position = new Vec(); } updateProjectionMatrix() {} } }, scene: {}, gaze: { position: new Vec() },
     renderer: { domElement: dom, setPixelRatio() {}, setSize(w, h) { dom.width = w; dom.height = h; }, render() { log.renders++; } },
-    vrm: { humanoid: { getNormalizedBoneNode: bone, resetNormalizedPose() {} }, scene: { rotation: {}, updateMatrixWorld() {}, getWorldQuaternion: () => new Quat() }, expressionManager: { getValue: (n) => faces[n] ?? 0, setValue: (n, v) => { faces[n] = v; } }, update() {} } };
+    vrm: { humanoid: { getNormalizedBoneNode: bone, resetNormalizedPose() {} }, scene: { rotation: {}, position: new Vec(), updateMatrixWorld() {}, getWorldQuaternion: () => new Quat() }, expressionManager: { getValue: (n) => faces[n] ?? 0, setValue: (n, v) => { faces[n] = v; } }, update() {} } };
   const ctx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}), set: (o, k, v) => { o[k] = v; return true; } }), added = [];
-  let queue = [], now = 0;
+  let queue = [], timers = [], now = 0, ids = 0; const on = {};
   const document = { hidden: false, body: { append: (e) => added.push(e) }, createElement: () => ({ style: {}, setAttribute() {}, getContext: () => ctx }) };
-  const Roamie = { safe: { top: 0, right: 0, bottom: 40, left: 0 }, remiLive: { body: () => (ready ? b : null), rest: () => { log.rest++; }, fail: () => { log.fail++; ready = false; } } };
+  const Roamie = { safe: { top: 0, right: 0, bottom: 40, left: 0 }, remiLive: { body: () => (ready ? b : null), rest: () => { log.rest++; }, fail: (e) => { log.fail++; log.why = e; ready = false; } } };
   const window = { Roamie, devicePixelRatio: 1, ...(theme ? { EmmaTheme: { color: {} } } : {}) };
-  vm.runInNewContext(read('roamies/remi-body.js'), { window, document, innerWidth: 1600, innerHeight: 900, performance: { now: () => now }, matchMedia: () => ({ matches: reduced }), requestAnimationFrame: (f) => { queue.push(f); return queue.length; }, cancelAnimationFrame: () => { queue = []; }, Math, Promise, Object, Set });
-  return { body: Roamie.remiBody, Roamie, log, faces, added, document, get idle() { return queue.length === 0; }, run(ms) { for (const end = now + ms; now < end;) { now += 16; const q = queue; queue = []; for (const f of q) f(now); } } };
+  const localStorage = { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } }; document.documentElement = {};
+  vm.runInNewContext(`${read('roamies/remi-idle.js')};${read('roamies/remi-body.js')}`, { window, document, innerWidth: 1600, innerHeight: 900, performance: { now: () => now }, matchMedia: () => ({ matches: reduced }), requestAnimationFrame: (f) => { queue.push(f); return queue.length; }, cancelAnimationFrame: () => { queue = []; }, localStorage, addEventListener: (n, f) => { (on[n] ??= []).push(f); },
+    setTimeout: (f, ms) => { timers.push({ id: ++ids, at: now + ms, f }); return ids; }, clearTimeout: (id) => { timers = timers.filter((x) => x.id !== id); }, Math, Promise, Object, Set });
+  const fire = (n, x, y, buttons = 1) => { const e = { clientX: x, clientY: y, button: 0, buttons, target: document.body, preventDefault() {}, stopImmediatePropagation() { e.taken = true; } }; for (const f of on[n] ?? []) f(e); return !!e.taken; };
+  return { body: Roamie.remiBody, Roamie, log, faces, added, document, fire, stored, get idle() { return queue.length === 0 && !timers.length; }, run(ms) { for (const end = now + ms; now < end;) { now += 16; const due = timers.filter((x) => x.at <= now); timers = timers.filter((x) => x.at > now); for (const x of due) x.f(); const q = queue; queue = []; for (const f of q) f(now); } } };
 }
 const step = (o) => ({ x: 600, y: 300, w: 80, h: 30, do: 'click', lead: 330, ...o });
 
@@ -72,6 +75,54 @@ assert.equal(world().body.stand(1500, 400).side, 'left'); assert.equal(world().b
 }
 { const w = world(); w.body.start(700, 400); w.body.step(step()); w.run(400); w.body.end(100, 100, { missed: true }); w.run(900); assert.equal(w.body.at.expr, 'sad'); assert.ok(w.faces.sad > 0.7 && w.faces.happy === 0, 'it did not work, and she does not look as if it had'); }
 { const w = world(); w.body.start(700, 400); w.run(50); w.body.drop(); assert.equal(w.body.active, false); assert.equal(w.idle, true); assert.equal(w.log.rest, 2, 'Esc: gone at once'); }
+
+// ---- at home: on the taskbar all day, few frames, and one of her at a time
+{
+  const w = world(); assert.equal(w.body.stay(true), true); w.run(400);
+  let a = w.body.at; assert.equal(a.mode, 'home'); assert.equal(a.y, 860, 'on the taskbar'); assert.ok(a.x > 1400 && a.show === 1);
+  w.run(1500); const n = w.log.renders; w.run(3000); assert.ok(w.log.renders - n <= 64, `about 20 frames a second: ${(w.log.renders - n) / 3}`); assert.ok(w.log.renders - n > 40);
+  // Only she takes clicks, and only at home. Tapped, she waves.
+  assert.equal(w.body.hit(a.x, 760), true); assert.equal(w.body.hit(a.x - 60, 760), false); assert.equal(w.fire('pointerdown', a.x - 60, 760), false, 'a click beside her is not hers');
+  assert.equal(w.fire('pointerdown', a.x, 760), true); w.fire('pointerup', a.x, 760); w.run(100); assert.equal(w.log.why, undefined); assert.equal(w.body.at.doing, 'wave');
+  // Picked up and put down: she falls to the taskbar, stays there, and is there again next time.
+  w.fire('pointerdown', a.x, 760); w.fire('pointermove', 500, 400); assert.equal(w.body.at.hop, 360); assert.equal(w.body.hit(5, 5), true, 'held: every move is hers'); w.fire('pointerup', 500, 400); w.run(900);
+  assert.equal(w.body.at.hop, 0); assert.equal(w.body.at.x, 500); { const z = world({ stored: w.stored }); z.body.stay(true); z.run(300); assert.equal(Math.round(z.body.at.x), 500); }
+  // Let go where the page could not see it.
+  w.fire('pointerdown', 500, 760); w.fire('pointermove', 520, 700); w.fire('pointermove', 540, 700, 0); assert.equal(w.body.hit(5, 5), false);
+  w.run(600);
+  // To work from there, on time, and back to her place without going away.
+  const x = w.body.at.x; assert.equal(w.body.start(9, 9), true); assert.equal(w.body.hit(x, 760), false, 'at work every click goes through'); w.body.step(step()); w.run(256); assert.equal(w.body.at.rings, 0); w.run(90); a = w.body.at; assert.equal(a.rings, 1); assert.equal(a.calm, 0); assert.ok(Math.hypot(a.to[0] - 640, a.to[1] - 315) < 8);
+  let home = null; w.body.end(9, 9).then((v) => { home = v; }); w.run(2200); await null; await null; assert.equal(home, true); assert.equal(w.body.at.mode, 'home'); assert.equal(w.body.at.x, x);
+  // Not wanted any more (a film, her disc is out, switched off): gone and nothing runs. Asked while she works, she finishes first.
+  w.body.start(9, 9); w.body.step(step()); w.run(100); w.body.stay(false); w.run(300); assert.equal(w.body.at.mode, 'work'); w.body.stay(true); w.body.end(9, 9); w.run(2200); assert.equal(w.body.at.mode, 'home');
+  w.body.stay(false); w.run(400); assert.equal(w.body.active, false); assert.equal(w.idle, true); assert.equal(w.added[0].style.display, 'none');
+}
+// The end of a job: she is never gone in between, also when the overlay lets go of the pen as it resolves.
+{ const w = world(); w.body.stay(true); w.run(400); w.body.start(9, 9); w.body.step(step()); w.run(500); w.body.end(9, 9).then(() => w.body.drop('work')); for (let i = 0; i < 40; i++) { w.run(50); await null; await null; assert.equal(w.body.active, true, `there at ${i * 50} ms`); } assert.equal(w.body.at.show, 1); }
+// A step at any moment of the way home is work again: her finger on it, clicks through her, not back on the taskbar.
+for (const ms of [1300, 1440, 1500, 1600, 1660, 1800]) { const w = world(); w.body.stay(true); w.run(400); w.body.start(9, 9); w.body.step(step()); w.run(500); w.body.end(9, 9); w.run(ms); w.body.step(step()); w.run(352); const a = w.body.at; assert.equal(a.mode, 'work', `${ms}`); assert.equal(a.show, 1); assert.ok(a.rings && a.y < 600, `${ms}: ${a.y}`); assert.equal(w.body.hit(a.x, a.y - 100), false); }
+// Work while she is carried or falling: from there, not floating above what she touches.
+for (const wait of [0, 130]) { const w = world(); w.body.stay(true); w.run(400); const x = w.body.at.x; w.fire('pointerdown', x, 760); w.fire('pointermove', 1200, 400); if (wait) { w.fire('pointerup', 1200, 400); w.run(wait); } assert.ok(w.body.at.hop > 0); w.body.start(9, 9); w.body.step(step()); w.run(346); assert.equal(w.body.at.hop, 0); assert.equal(w.body.at.rings, 1); w.fire('pointermove', 100, 100); assert.ok(Math.abs(w.body.at.x - 640) < 200, 'the mouse has let go of her'); }
+// A card over her keeps its clicks.
+{ const w = world(); w.body.stay(true); w.run(400); w.Roamie.inkHit = () => true; assert.equal(w.fire('pointerdown', w.body.at.x, 760), false); assert.equal(w.fire('contextmenu', w.body.at.x, 760), false); }
+// Less motion asked for: she stands there, still. No model, or a game in front: she isn't there.
+{ const w = world({ reduced: true }); w.body.stay(true); w.run(600); assert.equal(w.body.at.show, 1); const n = w.log.renders; w.run(3000); assert.ok(w.log.renders - n < 10); assert.equal(w.body.can(), false); }
+{ const w = world({ ready: false }); assert.equal(w.body.stay(true), false); assert.equal(w.body.active, false); } { const w = world(); w.Roamie.game = true; assert.equal(w.body.stay(true), false); }
+
+// ---- what she does there (remi-idle.js): quiet, varied, and never while she is with you
+{
+  const { remiIdle } = world().Roamie; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646, b = remiIdle.make(rnd), did = []; let last = null, ended = 0, gap = Infinity;
+  const finite = (p) => { for (const v of [...Object.values(p.rot).flat(), p.shift, p.lift, p.yaw, p.mouth, p.lids, ...['left', 'right'].flatMap((s) => (p[s] ? [...p[s].at, p[s].w] : []))]) if (!Number.isFinite(v)) return false; return p.lids <= 1 && p.mouth <= 1; };
+  for (let i = 0, t = 0; t < 3600; i++, t += 1 / 30) { assert.ok(finite(b.frame(1 / 30, { quiet: 1, away: 0 }))); if (b.doing !== last) { if (b.doing) { if (did.length) gap = Math.min(gap, t - ended); did.push(b.doing); } else ended = t; last = b.doing; } }
+  assert.ok(did.length > 80 && did.length < 220, `${did.length} in an hour`); assert.ok(gap >= 13.9, `never closer than ${gap}`); assert.ok(did.every((n, i) => n !== did[i - 1]), 'never the same twice running'); assert.ok(!did.includes('wave') && !did.includes('startle')); assert.ok(did.filter((n) => n === 'stretch' || n === 'yawn').length < did.length / 4);
+  const c = remiIdle.make(rnd), run = (s, e) => { let p; for (let t = 0; t < s; t += 1 / 30) p = c.frame(1 / 30, e); return p; };
+  run(170, { quiet: 170, away: 0 }); assert.equal(c.posture, 'stand'); run(20, { quiet: 200, away: 0 }); assert.equal(c.posture, 'sit', 'nobody has needed her for a while'); run(2, { quiet: 200, away: 0, mode: 'listen' }); assert.equal(c.posture, 'stand', 'up when you talk to her');
+  assert.ok(run(3, { quiet: 400, away: 301 }).lids > 0.95); assert.equal(c.posture, 'sleep'); run(0.1, { quiet: 400, away: 0 }); assert.equal(c.posture, 'stand', 'the mouse wakes her'); assert.equal(c.doing, 'startle');
+  assert.ok(run(1, { voice: 0.6 }).mouth > 0.5, 'she talks along'); for (let i = 0; i < 60; i++) { run(1, { mode: 'think' }); assert.equal(c.doing, null, 'no fidgeting while she thinks'); }
+}
+
+// The setting: on unless switched off, told to the page when it changes, and only for her.
+{ const side = read('tauri/sidecar/sidekick.mjs'); assert.match(side, /\n  stay: true,/); assert.match(side, /const stayUi = \(\) => ui\(\{ kind: 'stay', on: config\.stay !== false && \(config\.look \?\? 'classic'\) === 'remi' \}\)/); assert.equal(side.match(/\bstayUi\(\);/g).length, 3); }
 
 // ---- the wait: asked for only while acting and only as long as she needs; never what is typed
 const tools = read('tauri/sidecar/tools.mjs'), side = read('tauri/sidecar/sidekick.mjs');

@@ -278,7 +278,7 @@
       const dur = clamp(0.16 + d / 2600, 0.18, 0.5), c = [(x0 + x) / 2 - (y - y0) * 0.1, (y0 + y) / 2 + (x - x0) * 0.08];
       return penTween(dur, (u) => { const e = penEase(u); pen.tip = [(1 - e) ** 2 * x0 + 2 * (1 - e) * e * c[0] + e * e * x, (1 - e) ** 2 * y0 + 2 * (1 - e) * e * c[1] + e * e * y]; });
     };
-    const penRelease = () => { if (hand.body) { hand.body = false; R.remiBody?.drop(); } pen.held = false; pen.owner = null; pen.idle = null; for (const t of pen.tw) t.res(); pen.tw = []; if (m.drive === penDrive) m.drive = null; };
+    const penRelease = () => { if (hand.body) { hand.body = false; R.remiBody?.drop('work'); } pen.held = false; pen.owner = null; pen.idle = null; for (const t of pen.tw) t.res(); pen.tw = []; if (m.drive === penDrive) m.drive = null; };
     const penDrive = (dt) => {
       // At work as herself: her tags and bubbles go with her head.
       if (hand.body && R.remiBody?.head) { const [hx, hy] = R.remiBody.head, [ox, oy] = tipOff(); pen.tip = [hx - ox, hy - oy]; }
@@ -1073,6 +1073,9 @@
         // False when she can't come (no live model, another look, a drawing going on), and then the above is used.
         body: (s) => bodyStep(s),
         get canBody() { return canBody(); },
+        // Whole on the desktop between jobs (remi-body.js stay): while her disc isn't out and no drawing has the pen.
+        // With `on` false she goes, unless she is at work: that ends by itself.
+        stay(on) { return !!R.remiBody?.stay?.(on && k.look === 'remi' && !visible() && (hand.body || !pen.held), k.userForm === 'default' ? 236 : 176); },
         // A new piece of work: hidden during the last one doesn't count any more.
         fresh() { hand.sent = false; },
       },

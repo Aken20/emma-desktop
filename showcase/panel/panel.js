@@ -881,6 +881,7 @@
     return [head, tabPanel('look-panel', t, ...(t === 'look'
       ? [group(`Look: ${state.looks.find(([id]) => id === state.look)?.[1] ?? state.name}`, 'Each look has its own voice.', null, lookTiles())]
       : [group('Size on screen', null, null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)),
+        state.stay == null ? null : group('On the desktop', null, null, toggle('Keep her on the screen', 'She stands on the taskbar between jobs. Drag her along to move her. She steps aside for full-screen films and games.', state.stay, () => act('stay'), 'stay')),
         state.comeOver == null ? null : group('At work', null, null, toggle('Come over while working', 'She leaves her place and touches each thing she clicks or types in. Each step waits a third of a second for her.', state.comeOver, () => act('comeover'), 'comeover'))].filter(Boolean)))];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
@@ -1627,7 +1628,7 @@
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
       name: 'Emma', look: q.get('look') || 'remi', looks: [['remi', 'Emma'], ['classic', 'Blob'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
-      comeOver: true, size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
+      stay: true, comeOver: true, size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?fishlong: long replies go on in S2.1 Pro (#222).
       fishLongModel: q.has('fishlong') ? 's2.1-pro' : null, fishLongAfter: 400, fishLongAfters: [200, 400, 800], fishLongApp: false,

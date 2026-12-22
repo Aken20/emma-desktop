@@ -791,6 +791,8 @@
     },
     get speaking() { return st.open && !st.retractT && speaking(); },
     get active() { return st.open && !st.retractT; },
+    // What it is showing ('listen', 'think', 'tool', 'talk', …), or null: Emma on the desktop does the same (remi-body.js).
+    get mode() { return st.open && !st.retractT ? st.mode : null; },
     listen() {
       fresh(); setMode('listen', 'Listening'); render(); show();
     },

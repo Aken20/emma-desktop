@@ -131,6 +131,7 @@ const DEFAULTS = {
   provider: null, model: null, sound: true, allowActions: false, skipAllow: false, voice: true,
   heavy: { code: '', computer: '', web: '', draw: '', agents: '' }, // hybrid models: a model for each kind of heavy job ('provider:model'), '' = the default model (route.mjs)
   hybrid: false, // the master switch for hybrid models (a model per kind of job, or named in a request)
+  stay: true, // Emma stands whole on the desktop between jobs, when her live model is on this computer (roamies/remi-body.js)
   comeOver: true, // Emma leaves her disc and touches what she works on, when her live model is on this computer
   fastHands: false, // Fast hands (fasthands.mjs): TypeSafe's Jev picks the on-screen control for each step of fast_act
   fastSight: false, // with Fast hands: Jev may also be sent a picture of the window, for a control that isn't listed
@@ -405,6 +406,7 @@ const MAC = process.platform === 'darwin';
 let notchScreen = false;
 const notchMode = () => pickNotch({ notchScreen, pick: config.notch });
 // Tells the overlay page where I appear (and how the capsule animates).
+const stayUi = () => ui({ kind: 'stay', on: config.stay !== false && (config.look ?? 'classic') === 'remi' }); // Emma on the desktop between jobs (roamies/remi-body.js)
 const notchUi = () => ui({ kind: 'notch', on: notchMode() !== 'off', style: notchMode() === 'off' ? 'spread' : notchMode() });
 // What the model is told about the computer. "darwin" alone left it using PC habits: Cmd+End (does nothing in Mac
 // text, so lines landed at the top) and GNU flags like cat -A that macOS doesn't have. Read once; it never changes mid-run.
@@ -1989,7 +1991,7 @@ function setLook(l) {
   if (tts().id === 'fish') speech.setVoice(lookVoice());
   else if (tts().id === 'gemini') speech.setVoice(geminiVoice());
   else speech.setLocalVoice(studioVoice());
-  ui({ kind: 'look', look: l }); menu();
+  ui({ kind: 'look', look: l }); stayUi(); menu();
   // Spoken only: the picker shows the words. Not over a reply, and a quick run of picks only says the last one.
   if (changed && VOICE_ON() && !busy) {
     speech.stop();
@@ -2504,7 +2506,7 @@ function panelState() {
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? 'classic', looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
-    size: sizeNow(), sizes: SIZES, comeOver: (config.look ?? 'classic') === 'remi' && HANDS_OK && process.platform === 'win32' ? config.comeOver !== false : null,
+    size: sizeNow(), sizes: SIZES, stay: (config.look ?? 'classic') === 'remi' ? config.stay !== false : null, comeOver: (config.look ?? 'classic') === 'remi' && HANDS_OK && process.platform === 'win32' ? config.comeOver !== false : null,
     replies: VOICE_ON() ? 'voice' : 'text', keepReplies: !!config.keepReplies, tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishLongModel: config.fishLongModel, fishLongAfter: config.fishLongAfter, fishLongAfters: FISH_LONG_AFTERS, fishLongApp: !!config.fishLongApp, fishVoice: config.fishVoices?.[config.look] ?? null, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
@@ -2894,6 +2896,9 @@ async function onMenu(id, via) {
   } else if (id === 'skipallow') {
     config.skipAllow = !config.skipAllow; saveConfig(); menu();
     say(config.skipAllow ? "I'll go ahead without asking Allow first. Turn it off any time on the General page." : "I'll ask before risky steps again.", config.skipAllow ? 'determined' : 'happy');
+  } else if (id === 'stay') {
+    config.stay = config.stay === false; saveConfig(); stayUi(); menu();
+    say(config.stay ? "I'll keep you company on the desktop." : "I'll be out of sight until you need me.", 'happy');
   } else if (id === 'comeover') {
     config.comeOver = config.comeOver === false; saveConfig(); menu();
     say(config.comeOver ? "I'll come over and touch what I work on." : "I'll stay in my place while I work.", 'happy');
@@ -3178,6 +3183,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     notchUi();
     ui({ kind: 'size', size: sizeNow() });
     ui({ kind: 'look', look: config.look ?? 'classic' });
+    stayUi();
     if (config.avatarPin) ui({ kind: 'avatar_pin', ...config.avatarPin }); // pinned before a restart: back where they left it
     if (config.onboarded) ui({ kind: 'greet' });
     agents.sync();

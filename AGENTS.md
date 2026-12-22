@@ -61,6 +61,9 @@ stopping the release; `latest.json` lists Linux only when its AppImage is there.
 - While Emma works in an app she comes over whole (`showcase/roamies/remi-body.js`) and touches each spot as it is really
   pressed: the hands helper announces a step, waits `ROAMIES_LEAD` ms (set only while the overlay says she can come), checks
   its target again, then acts. She never shows a touch the helper didn't announce, and a run that failed ends with her sorry.
+- Between jobs she stands on the taskbar all day (`stay` in the same file, the setting "Keep her on the screen"); what she does
+  there is `showcase/roamies/remi-idle.js`. Keep it quiet and cheap: small gestures far apart, 20 frames a second (30 while she does something), one
+  Emma on the screen at a time, and nothing over a full-screen film or game (`src-tauri/src/covered.rs`).
 
 - CI lives in `.github/workflows/ci.yml` and must stay green.
 - Never commit with `--no-verify`.

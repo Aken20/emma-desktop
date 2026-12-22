@@ -3,6 +3,8 @@
 // No Dock icon (LSUIElement + Accessory policy) and no taskbar entries on Windows/Linux.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "windows")]
+mod covered;
 #[cfg(target_os = "macos")]
 mod fullscreen;
 #[cfg(target_os = "linux")]
@@ -2335,6 +2337,8 @@ fn main() {
             build_overlays(app.handle())?;
             pump_cursor(app.handle().clone());
             watch_screens(app.handle().clone());
+            #[cfg(target_os = "windows")]
+            covered::watch(app.handle().clone());
             #[cfg(target_os = "macos")]
             snapshot::watch_screenshots(app.handle().clone());
             #[cfg(target_os = "macos")]

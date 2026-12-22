@@ -31,7 +31,7 @@
   const tries = (set) => { try { if (set === undefined) return JSON.parse(localStorage.getItem(TRIED) ?? 'null'); if (set) localStorage.setItem(TRIED, JSON.stringify(set)); else localStorage.removeItem(TRIED); } catch {} return null; };
   const live = { state: 'idle', why: null };
   let V = null, renderer = null, scene = null, camera = null, vrm = null, gaze = null, bones = null;
-  let lastT = null, lastDraw = -1, px = 0, head = { yaw: POSE.headYaw, pitch: POSE.headPitch }, mouth = 0;
+  let lastT = null, lastDraw = -1, px = 0, head = { yaw: POSE.headYaw, pitch: POSE.headPitch }, mouth = 0, losses = 0;
 
   const off = (why) => {
     live.state = 'off'; live.why = String(why?.message ?? why ?? '');
@@ -78,7 +78,8 @@
 
   function build() {
     const canvas = document.createElement('canvas');
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); off('context lost'); });
+    // The graphics card was reset (a driver update, a long sleep): she is loaded again soon after, a few times at most.
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (live.state === 'off') return; off('context lost'); if (losses++ < 5 && typeof setTimeout === 'function') setTimeout(() => { if (live.state === 'off') live.state = 'idle'; }, 4000); });
     // preserveDrawingBuffer: the picture must still be there on the frames between two renders (the 30 fps cap).
     renderer = new V.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'low-power' });
     renderer.setClearColor(0x000000, 0);
@@ -151,7 +152,7 @@
 
   live.frame = (st = {}, radius = 44) => {
     if (live.state === 'idle') { start(); return null; }
-    if (live.state !== 'ready' || document.hidden) return null;
+    if (live.state !== 'ready' || document.hidden || R.remiBody?.active) return null; // one model: whole on the desktop, she isn't in her disc too
     try {
       const t = st.t ?? performance.now() / 1000;
       const since = lastT == null ? 1 / FPS : t - lastT;

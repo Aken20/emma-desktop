@@ -37,6 +37,7 @@
     cursor = [x, y];
     Roamie.ink?.ptr(x, y);
     Roamie.askBar?.ptr(x, y);
+    Roamie.remiBody?.ptr?.(x, y);
     const h = Roamie.ptr(x, y, t);
     setHot(h && !handsBusy && !Roamie.game);
   };
@@ -221,6 +222,11 @@
   let bodyWas = false;
   const bodyWord = (again = false) => { const ready = !!getAgent()?.hand?.canBody; if (again || ready !== bodyWas) { bodyWas = ready; send({ type: 'body', ready }); } };
   setInterval(bodyWord, 3000);
+  // Emma stands on the desktop all day (the setting `stay`), but never over a film or a game: the shell says when
+  // something fills this screen (Windows).
+  let stayOn = false, covered = false;
+  window.__roamieCovered = (on) => { covered = !!on; };
+  const stayCheck = () => getAgent()?.hand?.stay?.(stayOn && !covered && !Roamie.game && !held);
   const sendRoamieAway = () => { const a = getAgent(); if (a?.visible && !responding) a.hide(); };
   if (Roamie.notch) Roamie.notch._busy = () => responding;
   const toolWords = (anim) => {
@@ -598,6 +604,7 @@
     if (m.kind === 'sound') { if (Roamie.sfx) Roamie.sfx.enabled = m.on; return; }
     if (m.kind === 'keep_replies') { Roamie.keepReplies = !!m.on; return; }
     if (m.kind === 'size') { for (const t of Roamie.tiles ?? []) t.creature.setForm?.(m.size); return; }
+    if (m.kind === 'stay') { stayOn = !!m.on; stayCheck(); return; }
     if (m.kind === 'look') {
       for (const t of Roamie.tiles ?? []) t.creature.setLook?.(m.look);
       field.setAttribute('aria-label', `Message for ${NAMES[m.look] ?? NAMES.classic}`);
@@ -624,7 +631,7 @@
           if (!herself) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
         }
       } else if (m.borrow) { if (!hand?.canBody) hand?.begin(); }
-      else { handsBusy = !!m.on; bodyWord(true); if (handsBusy) { hand?.fresh?.(); setHot(false); } else hand?.end({ missed: !!m.missed }); }
+      else { handsBusy = !!m.on; bodyWord(true); if (handsBusy) { Roamie.remiBody?.putDown?.(); hand?.fresh?.(); setHot(false); } else hand?.end({ missed: !!m.missed }); }
       return;
     }
     // Launch (and the relaunch after an update): the capsule says hi when it's on, else the Roamie waves by the cursor.
@@ -692,7 +699,7 @@
   // Share one wakeup; cards can still take clicks even with nothing holding Esc.
   let escUp = null;
   setInterval(() => {
-    checkPointer();
+    checkPointer(); stayCheck();
     const on = up();
     if (on !== escUp) { escUp = on; invoke('esc_watch', { on }).catch(() => { escUp = null; }); }
   }, 120);
