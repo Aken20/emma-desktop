@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { LIVE_WAIT, liveLine, saysGoodbye, wantsLive } from '../live.mjs';
+import { wakeName } from '../wakename.mjs';
 
 for (const t of ["Let's talk", "let’s talk about my week", 'Live mode', 'Okay, start a conversation', 'Talk to me', 'can we chat?', "Hey, let's have a chat"]) assert.ok(wantsLive(t), `starts: ${t}`);
 for (const t of ['What time is it?', 'Tell me about live music', 'Remind me to talk to Sam', "I'd talk to the bank"]) assert.ok(!wantsLive(t), `doesn't start: ${t}`);
@@ -36,7 +37,7 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   for (const wakeHeld of [true, false]) {
     const sent = [];
     vm.runInNewContext(`${ready}\nonVoice({ type: 'voice_ready' })`, {
-      config: { voice: true, wakeWord: true, wakeName: 'Jarvis', mic: 'USB' }, WAKE_OK: true, VOICE_OK: true,
+      config: { voice: true, wakeWord: true, wakeName: 'Jarvis', mic: 'USB' }, WAKE_OK: true, VOICE_OK: true, wakeName,
       NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld, send: m => sent.push(m),
     });
     assert.deepEqual(sent.map(m => m.type), [...(wakeHeld ? ['wake_hold'] : []), 'voice_mic', 'voice_config', 'pill']);
@@ -44,6 +45,13 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
     const settings = sent.find(m => m.type === 'voice_config');
     assert.ok(settings.enabled && settings.wake && settings.wakeName === 'Jarvis');
   }
+  // No name chosen: the helper is sent "Emma", since its own built-in default is still the upstream name.
+  const sent = [];
+  vm.runInNewContext(`${ready}\nvoiceConfig()`, {
+    config: { voice: true, wakeWord: true }, WAKE_OK: true, VOICE_OK: true, wakeName,
+    NEEDS_MODEL: true, MAC: false, MODEL_DIR: 'model', voiceReady: () => true, notchMode: () => 'off', wakeHeld: false, send: m => sent.push(m),
+  });
+  assert.equal(sent.find(m => m.type === 'voice_config').wakeName, 'Emma');
   const panel = rd('../../../panel/panel.js');
   assert.match(panel, /toggle\('Live conversation', needs\(v\.wake \? 'Say the wake word/, 'the wake word is offered wherever there is one, not only on a Mac');
   assert.match(rust, /"type": "voice_state", "state": msg\.get\("state"\), "mode": msg\.get\("mode"\)/, 'the bridge passes the listen mode on');

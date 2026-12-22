@@ -375,7 +375,7 @@ function sdkOptions(o, resume, link) {
     strictMcpConfig: true,
     mcpServers: { [MCP_SERVER]: bridge.config },
     allowedTools,
-    canUseTool: async (name, toolInput) => (allowedTools.includes(name) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Roamies.` }),
+    canUseTool: async (name, toolInput) => (allowedTools.includes(name) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Emma.` }),
     includePartialMessages: true,
     pathToClaudeCodeExecutable: o.executable,
     env: { ...(o.env ?? process.env), ...(toolSearch ? { ENABLE_TOOL_SEARCH: 'true' } : {}), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION) },
@@ -583,7 +583,7 @@ export function claudeCodeInstaller({ resolve, ensure, log = () => {}, maxTries 
       if (bin) { tries = 0; return bin; }
       const last = running ? null : failed;
       start();
-      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Roamies to try again.`);
+      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Emma to try again.`);
       throw new Error(last ? `Claude Code didn't update: ${last?.message ?? last}` : CLAUDE_CODE_UPDATING);
     },
   };

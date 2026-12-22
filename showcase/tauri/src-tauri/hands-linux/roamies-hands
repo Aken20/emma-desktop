@@ -60,7 +60,8 @@ def clients():
 
 def is_roamies(app, title=""):
     a = (app or "").lower()
-    return a in ("roamies", "roamies-overlay") or (title or "").lower().startswith("roamies")
+    t = (title or "").lower()
+    return a in ("roamies", "roamies-overlay", "emma") or t.startswith("roamies") or t == "emma"
 
 
 def exe_for(pid):

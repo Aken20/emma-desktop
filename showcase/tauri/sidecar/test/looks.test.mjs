@@ -9,7 +9,7 @@ const side = src('../sidekick.mjs'), guide = src('../../../onboarding/onboarding
 const looks = [...side.slice(side.indexOf('const LOOKS = ['), side.indexOf('];', side.indexOf('const LOOKS = ['))).matchAll(/\['(\w+)', '([^']+)', (DEFAULT_VOICE|'(\w+)')\]/g)];
 assert.deepEqual(looks.map((m) => m[1]), ['classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita']);
 const voices = Object.fromEntries(looks.map((m) => [m[1], m[4] ?? null]));
-assert.equal(voices.classic, null, 'Roamie uses DEFAULT_VOICE');
+assert.equal(voices.classic, null, 'Emma uses DEFAULT_VOICE');
 assert.equal(DEFAULT_VOICE, '2680da81de8348a68e1f4dbaa79272f1');
 assert.equal(voices.jarvis, 'e13fa398a7f445a685316a3de6089ce7');
 // Regression: Roamie spoke with JARVIS's voice (the default was JARVIS's ID).
@@ -39,7 +39,7 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   }
   assert.ok(actions.every((name) => name === 'wave'));
   react(avatar, { look: avatar.look, status: {}, update: { available: '1.2.3' } }, seen, (line) => lines.push(line));
-  assert.deepEqual(lines, ['Roamies 1.2.3 is here!'], 'update notices still appear');
+  assert.deepEqual(lines, ['Emma 1.2.3 is here!'], 'update notices still appear');
   assert.deepEqual(obj(guide, 'LOOK_QUIPS'), said, 'the setup guide shows the spoken greeting');
   const set = side.slice(side.indexOf('function setLook('), side.indexOf('\n}\n', side.indexOf('function setLook(')));
   assert.match(set, /if \(changed && VOICE_ON\(\) && !busy\)/, 'only for a new look, with voice on, and not over a reply');

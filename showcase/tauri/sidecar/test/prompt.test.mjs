@@ -30,7 +30,7 @@ assert.match(side, /Moods: \$\{VOICE_CUES\.emotions\.filter\(\(e\) => !EMOTES\.i
 assert.match(voice, /Optional invisible body tag first: (?:\[\w+\] ){5}only\.[^\n]*Usually none\./, 'body tags are named as such');
 assert.match(voice, /voice carries feeling: square-bracket cues are performed, not shown\. Most replies want a fitting cue/, 'voice cues are named as such');
 // The app's manual is read on demand, not sent with every request.
-assert.match(text, /Roamies question call about_roamies first\. Answer from it; never invent features or settings\./, 'the prompt sends app questions to about_roamies');
+assert.match(text, /Emma question call about_roamies first\. Answer from it; never invent features or settings\./, 'the prompt sends app questions to about_roamies');
 assert.match(side, /name: 'about_roamies',[^]*?execute: async \(\) => aboutRoamies\(/, 'about_roamies is a tool');
 assert.ok(!side.includes('it saves one .log file in Downloads'), 'the manual is no longer in the system prompt');
 // One home per rule: how act_in_app pages and forms work is in its description, not repeated in the prompt.

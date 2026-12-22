@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Roamies isn't working right.
+description: Something in Emma isn't working right.
 labels: [bug]
 body:
   - type: textarea
@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Roamies version
+      label: Emma version
       description: Find it in the panel > About.
     validations:
       required: true
@@ -44,4 +44,4 @@ body:
     id: logs
     attributes:
       label: Diagnostics file
-      description: In Roamies, open the panel > About > Save diagnostics (or the tray icon's menu > Save Diagnostics…). It saves a roamies-diagnostics-….log file in Downloads with keys and personal details removed. Drag that file into this box.
+      description: In Emma, open the panel > About > Save diagnostics (or the tray icon's menu > Save Diagnostics…). It saves a roamies-diagnostics-….log file in Downloads with keys and personal details removed. Drag that file into this box.

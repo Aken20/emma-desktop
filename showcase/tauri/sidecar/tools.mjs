@@ -349,7 +349,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, fast = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Emma isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, fast = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -382,7 +382,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     };
   }
   async function hands(...args) {
-    if (!CAN_RUN) throw new Error('This needs the Roamies app.');
+    if (!CAN_RUN) throw new Error('This needs the Emma app.');
     // A last argument that is an abort signal is the request's Stop. Once it is set no helper is started; on Windows
     // it also kills the one that is running (handsstop.mjs says why only there).
     const signal = args.at(-1) instanceof AbortSignal ? args.pop() : undefined;
@@ -422,7 +422,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (process.platform === 'darwin' && /Accessibility/i.test(res.error ?? '')) {
         // Open the exact Settings pane (once a minute at most) so the fix is one click away.
         if (Date.now() - axNudged > 60_000) { axNudged = Date.now(); openUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); }
-        throw new Error('Accessibility is off for Roamies, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Roamies there, then ask again. Tell the user exactly that, briefly.');
+        throw new Error('Accessibility is off for Emma, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Emma there, then ask again. Tell the user exactly that, briefly.');
       }
       // done: what the helper finished before the step that failed (fast_act reports it).
       throw Object.assign(new Error(res.error || 'That did not work.'), { done: res.done });
@@ -640,7 +640,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         return (await hands('ocr-find', where, String(find), 'all').catch(() => null))?.matches ?? [];
       },
       async findText(find) {
-        if (!CAN_RUN) throw new Error('Finding words on screen needs the Roamies app; take a screenshot and give x, y instead.');
+        if (!CAN_RUN) throw new Error('Finding words on screen needs the Emma app; take a screenshot and give x, y instead.');
         // Text read off the screen: one match, or where each of several is, so the right one can be picked with within.
         const readOne = async () => {
           const all = await this.textAll(find);
@@ -665,7 +665,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         }
       },
       async id(n) {
-        if (!CAN_RUN) throw new Error('read_window ids need the Roamies app; give x, y from a screenshot instead.');
+        if (!CAN_RUN) throw new Error('read_window ids need the Emma app; give x, y from a screenshot instead.');
         live ??= await liveControls(spec);
         const c = live(n);
         if (c.offscreen) throw new Error(`"${c.label || c.role}" is further down the page. Use its text instead; that scrolls to it.`);
@@ -739,7 +739,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       else if (m.kind === 'open') { await tools.find((x) => x.name === 'open').execute({ target: m.url }); }
       else if (m.kind === 'handoff') onHandoff(m.task || m.text || m.label || 'a task');
       else if (m.kind === 'type') {
-        if (!CAN_RUN) throw new Error('Typing into apps needs the Roamies app.');
+        if (!CAN_RUN) throw new Error('Typing into apps needs the Emma app.');
         const src = m.at.src, app = t === 'front' || t === 'screen' ? {} : { app: t };
         const steps = src.text != null ? [{ do: 'fill', field: src.text, text: m.text }]
           : src.id != null ? [{ do: 'click', id: m.at.live }, { do: 'type', text: m.text }]
@@ -760,7 +760,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const id = ctx.toolCallId, edits = args.edit ?? [], notes = [], said = [];
     // Clicks and hovers in other apps can't be seen here (Wayland): the beats play one after another instead.
     const beats = (args.beats ?? []).map((b) => (POINTER_OK || !b.wait ? b : { ...b, wait: undefined }));
-    if (beats.some((b, i) => b !== (args.beats ?? [])[i])) notes.push("This desktop doesn't let Roamies see clicks in other apps, so the beats played one after another instead of waiting for clicks.");
+    if (beats.some((b, i) => b !== (args.beats ?? [])[i])) notes.push("This desktop doesn't let Emma see clicks in other apps, so the beats played one after another instead of waiting for clicks.");
     for (const e of edits) if (e.do !== 'clear' && !parts.has(e.part)) throw new Error(`There's no ${e.part} on screen now${parts.ids.length ? ` (there is: ${parts.describe()})` : ' (nothing is drawn)'}. Draw it again instead.`);
     // A new drawing in a later request replaces the old one (cards too), unless it's editing what's there or keeps
     // the cards (the user asked to keep them up, #113).
@@ -899,7 +899,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     },
     {
       name: 'pin_avatar',
-      description: "Pin Roamie across restarts by corner ('stay top right' → 'top-right', margin default 14) or x,y screen pixels. release:true resumes following the cursor.",
+      description: "Pin the character across restarts by corner ('stay top right' → 'top-right', margin default 14) or x,y screen pixels. release:true resumes following the cursor.",
       parameters: z.object({
         corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).optional(),
         x: z.number().optional(), y: z.number().optional(), margin: z.number().optional(), release: z.boolean().optional(),
@@ -908,14 +908,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         if (release) {
           saveAvatarPin(null);
           ui({ kind: 'avatar_pin', release: true });
-          return 'The Roamie is free again: it follows the cursor and roams the screen.';
+          return 'The character is free again: it follows the cursor and roams the screen.';
         }
         if (!corner && !Number.isFinite(x) && !Number.isFinite(y)) throw new Error('Give a corner (top-right, bottom-left, ...) or x and y in screen pixels.');
         const pin = { corner: corner ?? null, x: Number.isFinite(x) ? Math.round(x) : null, y: Number.isFinite(y) ? Math.round(y) : null, margin: Number.isFinite(margin) ? Math.round(margin) : null };
         saveAvatarPin(pin);
         ui({ kind: 'avatar_pin', ...pin });
         const where = pin.corner ? pin.corner.replace('-', ' ') : `${pin.x ?? 'the middle'}, ${pin.y ?? 'the middle'}`;
-        return `Pinned the Roamie to ${where}. It stays there until you move or release it.`;
+        return `Pinned the character to ${where}. It stays there until you move or release it.`;
       },
     },
     // The hands helper's tools: on macOS always (they explain what's missing), elsewhere when the helper is there.
@@ -1089,7 +1089,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     ] : []),
     {
       name: 'draw',
-      description: `Draw on screen as you speak. One explanation or walkthrough per call: beats [{say, marks, wait?}], max 12 beats, 40 marks each. The Roamie draws 1 to 4 marks in spoken order per beat. say: one spoken, captioned line under 20 words; your reply after draw never repeats or rephrases it (no restating the steps).
+      description: `Draw on screen as you speak. One explanation or walkthrough per call: beats [{say, marks, wait?}], max 12 beats, 40 marks each. The character draws 1 to 4 marks in spoken order per beat. say: one spoken, captioned line under 20 words; your reply after draw never repeats or rephrases it (no restating the steps).
 Places (at, to, tie), best first: {text} exact case-sensitive words (even one character, images or canvas), auto-scrolls; target 'screen' searches all apps; every: true for all matches; within {x,y,w,h} narrows area. {id} from read_window for unlabelled controls. Icons/shapes: {x,y,w,h} centre and size in latest screenshot pixels, fitted automatically.
 Marks by kind: target (clickable control), ring (r: corner radius), point (icon), frame (region), underline, strike, check, cross, num (order), label (text; any mark takes label), connect (at → to, flow: true moving dots), trace (points), scroll (dir), spotlight (sparingly), hover (wait 'hover'), write (text, size). Walkthrough: one labelled target per beat, wait 'click' before finding the next.
 Cards beside window: title, tie (what it explains), card_size: small for an aside, large for something to read closely, full only on request, default normal.

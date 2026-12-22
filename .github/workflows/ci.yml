@@ -164,7 +164,7 @@ jobs:
           for _ in $(seq 60); do
             sleep 1
             kill -0 $pid 2>/dev/null || break
-            if grep -qs ' start ' "$ROAMIES_DATA_DIR"/Roamies/Data/logs/*.log; then started=true; break; fi
+            if grep -qs ' start ' "$ROAMIES_DATA_DIR"/Emma/Data/logs/*.log; then started=true; break; fi
           done
           shaped=false
           if $started; then
@@ -179,10 +179,10 @@ jobs:
           alive=false; kill -0 $pid 2>/dev/null && alive=true
           kill $pid 2>/dev/null
           if ! { $started && $alive && $shaped; }; then
-            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Roamies/Data/logs/sidekick.log" "$ROAMIES_DATA_DIR"/Roamies/Data/logs/*.log 2>/dev/null
-            echo "Roamies didn't start properly (sidecar started: $started, still running: $alive, Roamie on screen: $shaped)"; exit 1
+            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Emma/Data/logs/sidekick.log" "$ROAMIES_DATA_DIR"/Emma/Data/logs/*.log 2>/dev/null
+            echo "Emma didn't start properly (sidecar started: $started, still running: $alive, character on screen: $shaped)"; exit 1
           fi
-          echo "Roamies started its sidecar and showed the Roamie (pid $pid)"
+          echo "Emma started its sidecar and showed the character (pid $pid)"
           SH
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash "$RUNNER_TEMP/smoke.sh"
 
@@ -222,7 +222,7 @@ jobs:
           overlay='' area=0
           for _ in $(seq 60); do
             sleep 1
-            for id in $(xdotool search --onlyvisible --name '^Roamies$' 2>/dev/null); do
+            for id in $(xdotool search --onlyvisible --name '^Emma$' 2>/dev/null); do
               xprop -id "$id" _NET_WM_STATE | grep -q _NET_WM_STATE_ABOVE || continue
               a=$(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w * h}')
               if [ "$a" -gt "$area" ]; then overlay=$id area=$a; fi
@@ -230,7 +230,7 @@ jobs:
             [ "$area" -gt 1000000 ] && break
           done
           sleep 3
-          for id in $(xdotool search --onlyvisible --name '^Roamies$' 2>/dev/null); do
+          for id in $(xdotool search --onlyvisible --name '^Emma$' 2>/dev/null); do
             echo "window $id ($(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')): $(xprop -id "$id" _NET_WM_STATE)"
           done
           if [ "$area" -le 1000000 ]; then
@@ -253,7 +253,7 @@ jobs:
           $data = Join-Path $env:RUNNER_TEMP 'roamies-data'
           $env:ROAMIES_DATA_DIR = $data
           $p = Start-Process -FilePath src-tauri/target/debug/roamies.exe -PassThru
-          $logs = Join-Path $data 'Roamies/Data/logs'
+          $logs = Join-Path $data 'Emma/Data/logs'
           $started = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 1
@@ -263,7 +263,7 @@ jobs:
           $alive = -not $p.HasExited
           if ($alive) { taskkill /PID $p.Id /T /F | Out-Null }
           if (-not ($started -and $alive)) {
-            Get-Content (Join-Path $env:USERPROFILE 'Roamies/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
-            throw "Roamies didn't start its sidecar (started: $started, still running: $alive)"
+            Get-Content (Join-Path $env:USERPROFILE 'Emma/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
+            throw "Emma didn't start its sidecar (started: $started, still running: $alive)"
           }
-          "Roamies started its sidecar (pid $($p.Id))"
+          "Emma started its sidecar (pid $($p.Id))"

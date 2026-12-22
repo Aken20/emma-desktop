@@ -4,6 +4,7 @@
 // in:  {t:'start', agent, model, content} {t:'reply', id, value} {t:'steer', text} {t:'allow', on}
 // out: {t:'beat'} {t:'tick'} {t:'tool', name} {t:'turn', usage} {t:'plan', text} {t:'ask', id, question} {t:'ask_cancel', id}
 //      {t:'creds', id} {t:'mcp', id, op, server, tool?, query?, args?} {t:'finish', result} {t:'end', ok, error?}
+import { routeOptions } from './openrouting.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { pointScale, registerRuntimeModels } from '@kenkaiiii/gg-core';
 import { pathToFileURL } from 'node:url';
@@ -71,7 +72,7 @@ function connectionTools(a, ask) {
   if (!a.connections?.length) return [];
   const ipc = async (msg, signal) => {
     const r = await request({ t: 'mcp', ...msg }, signal);
-    if (!r || r.error) throw new Error(r?.error ?? 'Roamies didn\'t answer.');
+    if (!r || r.error) throw new Error(r?.error ?? 'Emma didn\'t answer.');
     return r.value;
   };
   const trusted = new Set();
@@ -138,7 +139,7 @@ async function run({ agent: a, model: md, content }) {
   else {
     const sessionId = a.id ? `roamies-agent-${a.id}` : undefined;
     agent = new Agent({
-      ...common, provider: md.provider, maxTurnExtensions: 0, baseUrl: md.baseUrl,
+      ...common, provider: md.provider, ...routeOptions(md.provider), maxTurnExtensions: 0, baseUrl: md.baseUrl,
       transportSessionId: sessionId, promptCacheKey: sessionId,
       resolveCredentials: async () => {
         const c = await request({ t: 'creds' });

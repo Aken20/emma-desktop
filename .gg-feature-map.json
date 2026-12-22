@@ -2,7 +2,7 @@
   "features": [
     {
       "id": "desktop-roamie",
-      "name": "Desktop Roamie",
+      "name": "Desktop Emma",
       "area": "Companion",
       "say": "Puts an animated sidekick on the desktop that follows your cursor and reacts to what it's doing.",
       "files": [
@@ -99,7 +99,7 @@
       "id": "wake-word",
       "name": "Wake Word",
       "area": "Voice",
-      "say": "Starts listening when you say \"Hey Roamies\" or a name you choose.",
+      "say": "Starts listening when you say \"Hey Emma\" or a name you choose.",
       "files": [
         "showcase/tauri/src-tauri/voice-win/src/wake.rs",
         "showcase/tauri/sidecar/wakename.mjs"

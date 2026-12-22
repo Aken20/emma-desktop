@@ -27,7 +27,7 @@ jobs.execute = async () => { ran++; return report; };
 function create(provider, lite = false, budget = 120000) {
   const live = conversation(() => 'Current commitments');
   const agent = runInNewContext(`let agent,controller,agentRoute,credsBaseUrl; ${make}; makeAgent(null); agent`, {
-    ApiChat, chatHistory, LITE_TOOLS, LITE_TURNS: 6, fitContext, forProvider, AbortController, tools: all, fastHandsReady: () => false,
+    ApiChat, chatHistory, LITE_TOOLS, LITE_TURNS: 6, fitContext, forProvider, AbortController, tools: all, fastHandsReady: () => false, routeOptions: () => ({}),
     config: { model: 'fixture', provider, lite }, session: { id: 'fixture', messages: previous },
     system: () => 'Test', getModel: () => ({}), routed: null, thinkingFor: () => undefined,
     requestBudget: () => budget, withLive: live.withLive, lastFactIds: [], touchFacts() {},

@@ -159,7 +159,7 @@ refresh({ loggingIn: 'anthropic', status: { state: 'busy', text: 'Downloading Cl
 assert.equal($('#now').textContent, '↓ 100%');
 assert.equal($('#head-update').textContent, 'Updating…');
 assert.equal($('#head-model svg'), modelArrow);
-assert.equal($('#title').textContent, 'Roamies');
+assert.equal($('#title').textContent, 'Emma');
 assert.match(panelCss, /#status-text, #model-name, #head-update span \{[^}]*white-space: nowrap/);
 assert.match(panelCss, /\.arm \{[^}]*align-items: center/);
 assert.match(panelCss, /#note \{[^}]*position: absolute/);

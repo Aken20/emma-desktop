@@ -6,7 +6,7 @@
 export function menuItems({ look, busy = false, loggingIn = null, model = null, snap = false, keys = null, update = {}, diagnosing = false, mac = false }) {
   const status = busy ? `${look} is working…` : loggingIn ? `Signing in to ${loggingIn}…` : model ? `${look} is ready · ${model}` : 'Not signed in';
   const v = update.available;
-  const updateLabel = update.page ? `Get Roamies ${v}…` : update.installing ? `Updating to ${v}…` : `Update to ${v} and Restart`;
+  const updateLabel = update.page ? `Get Emma ${v}…` : update.installing ? `Updating to ${v}…` : `Update to ${v} and Restart`;
   return [
     { id: 'status', label: status, enabled: false },
     { sep: true },
@@ -19,6 +19,6 @@ export function menuItems({ look, busy = false, loggingIn = null, model = null, 
     ...(v ? [{ id: 'install_update', label: updateLabel, enabled: !update.installing }] : []),
     { sep: true },
     { id: 'diagnostics', label: 'Save Diagnostics…', enabled: !diagnosing },
-    { id: 'quit', label: 'Quit Roamies', ...(mac ? { accel: 'CmdOrCtrl+Q' } : {}) },
+    { id: 'quit', label: 'Quit Emma', ...(mac ? { accel: 'CmdOrCtrl+Q' } : {}) },
   ];
 }

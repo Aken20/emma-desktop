@@ -1,6 +1,7 @@
 // Side calls next to the conversation: folding old turns into a summary, the memory pass that learns
 // lasting facts about the user, and the skill pass that keeps a how-to from a request that took many steps. One tool-less turn each, on the cheaper summary model, on this computer's
 // own sign-in. What comes back is redacted and checked before anything is stored.
+import { routeOptions } from './openrouting.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { REDACTION_MARKER, environmentSecrets, redactText } from '@kenkaiiii/gg-ai';
 import { getLowestThinkingLevel, getModel, getSummaryModel } from '@kenkaiiii/gg-core';
@@ -33,7 +34,7 @@ async function once({ system, text, provider, model, cc, credsFor, cwd, signal, 
   const agent = cc
     ? new ClaudeCodeAgent({ ...common, executable: cc.executable, env: cc.env, cwd })
     : new Agent({
-      ...common, provider,
+      ...common, provider, ...routeOptions(provider),
       resolveCredentials: async () => { const c = await credsFor(model); return { apiKey: c.accessToken, ...(c.accountId !== undefined ? { accountId: c.accountId } : {}) }; },
       baseUrl: (await credsFor(model).catch(() => null))?.baseUrl,
     });

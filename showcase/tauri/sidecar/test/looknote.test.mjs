@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { lookLine, lookSeen } from '../looknote.mjs';
 
-const NAMES = { classic: 'Roamie', adrian: 'Adrian', rita: 'Rita X', sarah: 'Sarah' };
-const nameOf = (l) => NAMES[l] ?? 'Roamie';
+const NAMES = { classic: 'Emma', adrian: 'Adrian', rita: 'Rita X', sarah: 'Sarah' };
+const nameOf = (l) => NAMES[l] ?? 'Emma';
 // Regression: switched from Rita X to Adrian mid-chat, it still said it was Rita X (the history was hers).
 const line = lookLine(lookSeen(undefined, 'rita'), 'adrian', nameOf, 'Ken');
 assert.match(line, /^- You are Adrian\. Ken switched your look/);

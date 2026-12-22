@@ -19,14 +19,14 @@ assert.equal(busy[0].label, 'JARVIS is working…');
 assert.equal(busy.find((i) => i.id === 'ask').enabled, false);
 assert.ok(!busy.some((i) => i.accel), 'no key equivalents off the Mac, nor hotkeys the system refused');
 
-assert.equal(menuItems({ look: 'Roamie' })[0].label, 'Not signed in');
-assert.equal(menuItems({ look: 'Roamie', loggingIn: 'Anthropic' })[0].label, 'Signing in to Anthropic…');
+assert.equal(menuItems({ look: 'Emma' })[0].label, 'Not signed in');
+assert.equal(menuItems({ look: 'Emma', loggingIn: 'Anthropic' })[0].label, 'Signing in to Anthropic…');
 
 const upd = (u) => menuItems({ look: 'JARVIS', model: 'x', update: u }).find((i) => i.id === 'install_update');
 assert.equal(upd({}), undefined, 'no update, no item');
 assert.deepEqual([upd({ available: '0.9.1' }).label, upd({ available: '0.9.1' }).enabled], ['Update to 0.9.1 and Restart', true]);
 assert.deepEqual([upd({ available: '0.9.1', installing: true }).label, upd({ available: '0.9.1', installing: true }).enabled], ['Updating to 0.9.1…', false]);
-assert.equal(upd({ available: '0.9.1', page: true }).label, 'Get Roamies 0.9.1…');
+assert.equal(upd({ available: '0.9.1', page: true }).label, 'Get Emma 0.9.1…');
 {
   const all = ids(menuItems({ look: 'JARVIS', model: 'x', update: { available: '0.9.1' } })), at = all.indexOf('panel');
   assert.deepEqual(all.slice(at - 1, at + 3), ['-', 'panel', 'install_update', '-'], 'the update sits with the panel');
