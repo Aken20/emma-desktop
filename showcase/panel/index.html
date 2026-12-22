@@ -3,64 +3,68 @@
 <head>
 <meta charset="utf-8">
 <title>Emma</title>
-<link rel="stylesheet" href="../onboarding/onboarding.css">
+<!-- The look (colours, type, corners, timings) and the bundled fonts: one file for every page. -->
+<script src="../roamies/theme.js"></script>
+<link rel="stylesheet" href="../roamies/ui.css">
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
 <div class="frame shut" id="frame">
-<header class="head">
-  <!-- The Roamie itself, in its current look: it reacts to what's going on (decorative; the status line says it). -->
-  <canvas class="avatar" id="avatar" aria-hidden="true"></canvas>
-  <div class="head-text">
-    <h1 id="title">Emma</h1>
-    <span class="sr-only" id="saying" role="status"></span>
-    <div class="readiness">
+<div class="split">
+  <!-- Her side of the window: the character at the top with how she's doing, then one page per concern. -->
+  <nav class="side" aria-label="Panel">
+    <div class="portrait">
+      <!-- The character itself, in its current look: it reacts to what's going on (decorative; the status line says it). -->
+      <canvas class="avatar" id="avatar" aria-hidden="true"></canvas>
+      <h1 class="sr-only" id="title">Emma</h1>
+      <span class="sr-only" id="saying" role="status"></span>
       <span id="now" role="status"><span id="status-text"></span></span>
+    </div>
+    <ul class="nav">
+      <li><button class="navi" type="button" id="nav-home" data-page="home" aria-controls="pane-home" aria-current="page"><span class="navi-t">Home</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-memory" data-page="memory" aria-controls="pane-memory"><span class="navi-t">Memory</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-abilities" data-page="abilities" aria-controls="pane-abilities"><span class="navi-t">Abilities</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li class="section-start"><button class="navi" type="button" id="nav-model" data-page="model" aria-controls="pane-model"><span class="navi-t">Model</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-appearance" data-page="appearance" aria-controls="pane-appearance"><span class="navi-t">Appearance</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-speaking" data-page="speaking" aria-controls="pane-speaking"><span class="navi-t">Speaking</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-listening" data-page="listening" aria-controls="pane-listening"><span class="navi-t">Listening</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-shortcuts" data-page="shortcuts" aria-controls="pane-shortcuts"><span class="navi-t">Shortcuts</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-general" data-page="general" aria-controls="pane-general"><span class="navi-t">General</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li class="section-start"><button class="navi" type="button" id="nav-about" data-page="about" aria-controls="pane-about"><span class="navi-t">About</span><span class="dot" aria-hidden="true"></span></button></li>
+      <li><button class="navi" type="button" id="nav-whatsnew" data-page="whatsnew" aria-controls="pane-whatsnew"><span class="navi-t">What's new</span><span class="dot" aria-hidden="true"></span></button></li>
+    </ul>
+    <!-- Quit, at the foot of the pages (away from Close): the first press turns it into Confirm for a few seconds. -->
+    <button class="link danger arm side-quit" type="button" id="head-quit" aria-pressed="false" aria-label="Quit Emma"><span class="no" aria-hidden="true">Quit</span><span class="yes" aria-hidden="true">Confirm</span></button>
+  </nav>
+  <div class="main">
+    <!-- The page's name, the model that answers, updates and Close. -->
+    <header class="head">
+      <h2 id="page-title">Home</h2>
       <span id="head-model" hidden>
         <span id="model-name" aria-hidden="true"></span>
         <select id="model-picker" aria-label="Default chat model"></select>
       </span>
       <button type="button" id="head-accounts" aria-controls="pane-model" hidden>Sign in on Model</button>
-    </div>
+      <button type="button" id="head-update" hidden></button>
+      <button type="button" id="head-close" aria-label="Close the panel" data-tip="Close (Esc)"></button>
+    </header>
+    <main class="body">
+      <section class="pane" id="pane-home" aria-labelledby="nav-home"></section>
+      <section class="pane" id="pane-memory" aria-labelledby="nav-memory" hidden></section>
+      <section class="pane" id="pane-abilities" aria-labelledby="nav-abilities" hidden></section>
+      <section class="pane" id="pane-model" aria-labelledby="nav-model" hidden></section>
+      <section class="pane" id="pane-appearance" aria-labelledby="nav-appearance" hidden></section>
+      <section class="pane" id="pane-speaking" aria-labelledby="nav-speaking" hidden></section>
+      <section class="pane" id="pane-listening" aria-labelledby="nav-listening" hidden></section>
+      <section class="pane" id="pane-shortcuts" aria-labelledby="nav-shortcuts" hidden></section>
+      <section class="pane" id="pane-general" aria-labelledby="nav-general" hidden></section>
+      <section class="pane" id="pane-about" aria-labelledby="nav-about" hidden></section>
+      <section class="pane" id="pane-whatsnew" aria-labelledby="nav-whatsnew" hidden></section>
+    </main>
+    <!-- What just happened after something you did here. It sits over the page's foot only, never over Quit. -->
+    <p class="note" id="note" role="status" aria-live="polite" hidden></p>
   </div>
-  <button type="button" id="head-update" hidden></button>
-  <button type="button" id="head-close" aria-label="Close the panel" data-tip="Close (Esc)"></button>
-</header>
-
-<div class="split">
-  <!-- One page per concern: what's going on, what it remembers, then a page for each group of settings. -->
-  <nav class="side" aria-label="Panel">
-    <ul class="nav">
-      <li><button class="navi" type="button" id="nav-home" data-page="home" aria-controls="pane-home" aria-current="page">Home<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-memory" data-page="memory" aria-controls="pane-memory">Memory<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-abilities" data-page="abilities" aria-controls="pane-abilities">Abilities<span class="dot" aria-hidden="true"></span></button></li>
-      <li class="section-start"><button class="navi" type="button" id="nav-model" data-page="model" aria-controls="pane-model">Model<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-appearance" data-page="appearance" aria-controls="pane-appearance">Appearance<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-speaking" data-page="speaking" aria-controls="pane-speaking">Speaking<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-listening" data-page="listening" aria-controls="pane-listening">Listening<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-shortcuts" data-page="shortcuts" aria-controls="pane-shortcuts">Shortcuts<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-general" data-page="general" aria-controls="pane-general">General<span class="dot" aria-hidden="true"></span></button></li>
-      <li class="section-start"><button class="navi" type="button" id="nav-about" data-page="about" aria-controls="pane-about">About<span class="dot" aria-hidden="true"></span></button></li>
-      <li><button class="navi" type="button" id="nav-whatsnew" data-page="whatsnew" aria-controls="pane-whatsnew">What's new<span class="dot" aria-hidden="true"></span></button></li>
-    </ul>
-    <!-- Quit, at the foot of the pages (away from Close): the first press turns it into Confirm for a few seconds. -->
-    <button class="link danger arm side-quit" type="button" id="head-quit" aria-pressed="false" aria-label="Quit Emma"><span class="no" aria-hidden="true">Quit</span><span class="yes" aria-hidden="true">Confirm</span></button>
-  </nav>
-  <main class="body">
-    <section class="pane" id="pane-home" aria-labelledby="nav-home"></section>
-    <section class="pane" id="pane-memory" aria-labelledby="nav-memory" hidden></section>
-    <section class="pane" id="pane-abilities" aria-labelledby="nav-abilities" hidden></section>
-    <section class="pane" id="pane-model" aria-labelledby="nav-model" hidden></section>
-    <section class="pane" id="pane-appearance" aria-labelledby="nav-appearance" hidden></section>
-    <section class="pane" id="pane-speaking" aria-labelledby="nav-speaking" hidden></section>
-    <section class="pane" id="pane-listening" aria-labelledby="nav-listening" hidden></section>
-    <section class="pane" id="pane-shortcuts" aria-labelledby="nav-shortcuts" hidden></section>
-    <section class="pane" id="pane-general" aria-labelledby="nav-general" hidden></section>
-    <section class="pane" id="pane-about" aria-labelledby="nav-about" hidden></section>
-    <section class="pane" id="pane-whatsnew" aria-labelledby="nav-whatsnew" hidden></section>
-  </main>
 </div>
-<p class="note" id="note" role="status" aria-live="polite" hidden></p>
 <!-- Tooltip: what a choice is for and what it costs. The same text is each option's description for screen readers. -->
 <div class="px tip" id="tip" aria-hidden="true" hidden></div>
 

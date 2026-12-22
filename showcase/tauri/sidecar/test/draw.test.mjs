@@ -462,16 +462,18 @@ console.log('shape radius tests: passed');
   const src = (name) => readFileSync(new URL(`../../../roamies/${name}.js`, import.meta.url), 'utf8');
   const doc = { documentElement: { style: { setProperty() {} } }, addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, getContext: () => ({ measureText: (s) => ({ width: s.length * 7 }) }) }) };
   const ink = src('ink').replace('R.ink = {', 'R.layout = { layoutFlow, xf, shapeRadius, openingScale, fitFlow, modelLabel, labelBox, graphDots }; R.ink = {');
-  const load = new Function('window', 'document', 'matchMedia', 'addEventListener', 'innerWidth', 'innerHeight', `${src('glass')}\n${ink}`);
+  const load = new Function('window', 'document', 'matchMedia', 'addEventListener', 'innerWidth', 'innerHeight', `${src('theme')}\n${src('glass')}\n${ink}`);
   function viewport(width, height) {
     const win = { Roamie: {} };
     load(win, doc, () => ({ matches: true }), () => {}, width, height);
     return win.Roamie.layout;
   }
   const { layoutFlow, xf, shapeRadius: radius, openingScale, modelLabel, labelBox } = viewport(390, 900);
-  assert.equal(openingScale({ card_size: 'small' }, 280, 180), 0.8);
-  assert.equal(openingScale({}, 280, 180), 1);
-  assert.equal(openingScale({ card_size: 'large' }, 280, 180), 1.1);
+  // Cards open zoomed so their smallest print (11 px in the layout) is over 13 px on screen: small 1.2, default 1.3,
+  // large 1.45, each bounded by the room there is.
+  assert.equal(openingScale({ card_size: 'small' }, 280, 180), 1.2);
+  assert.ok(openingScale({}, 280, 180) * 11 >= 13, 'the smallest print is 13 px and over');
+  assert.ok(openingScale({ card_size: 'large' }, 280, 180) * 280 <= 340, 'bounded by the narrow viewport');
   assert.ok(openingScale({ card_size: 'large' }, 560, 180) * 560 <= 340, 'large cards stay in the narrow viewport');
   const label = modelLabel('Event horizon and singularity');
   assert.ok(label.rows.length > 1);
@@ -480,6 +482,8 @@ console.log('shape radius tests: passed');
     assert.ok(left >= 8 && left + w <= 312 && top >= 4 && top + h <= 228, 'moving labels stay within the model');
   }
   const desktop = viewport(1194, 778);
+  assert.equal(desktop.openingScale({}, 280, 180), 1.3);
+  assert.equal(desktop.openingScale({ card_size: 'large' }, 280, 180), 1.45);
   const dots = [{ x: -1, y: 3 }, { x: 0, y: 4 }, { x: 2, y: 2 }, { x: 2, y: 5 }];
   assert.deepEqual(desktop.graphDots({ dots, x_range: [0, 2], y_range: [4, 2] }), dots.slice(1, 3), 'only visible dots get callouts, including axis endpoints');
   assert.deepEqual(desktop.graphDots({ dots }), dots);

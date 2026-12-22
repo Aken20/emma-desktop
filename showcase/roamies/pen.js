@@ -7,7 +7,7 @@
   const R = window.Roamie;
   if (!R || typeof document === 'undefined') return;
   // The pen's colours and size, the same as ink.js and voice/ink.swift.
-  const { ACC, EDGE, rgba } = R.glass, RADIUS = 2.8;
+  const { LIT: ACC, EDGE, rgba } = R.glass, RADIUS = 2.8; // on the desktop: the bright gold in its dark rim
   const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
   const loc = (x, y) => [x - (R.origin?.x ?? 0), y - (R.origin?.y ?? 0)];
   let cv = null, ctx = null, raf = 0, cur = null;

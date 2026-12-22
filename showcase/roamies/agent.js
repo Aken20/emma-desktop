@@ -393,21 +393,49 @@
       const [x, y] = spot();
       k.appear(entrance(), x, y);
     };
-    const MAX_COLS = 38, MAX_LINES = 7, THINK_COLS = 28, THINK_LINES = 1, METER = 7;
-    // Bubble text: Martian Mono (0.7 em per letter), sized to the bubble's line grid.
-    const fontPx = (t) => Math.round(CH * t * 0.64 * 2) / 2;
-    const colW = (t) => fontPx(t) * 0.7 + 0.35;
+    const MAX_COLS = 40, MAX_LINES = 7, THINK_COLS = 30, THINK_LINES = 1, METER = 7;
+    const G = R.glass, { TEXT: TEXT_INK } = G, TEXT_ACCENT = G.LINK;
+    // Bubble text: her own hand (the heading face), 16 px at the full size and never under 13, on lines 1.4 high.
+    // Lines break by letter count (wrap), so the caret and the letter-by-letter reveal stay simple; each line is then
+    // measured, the bubble is as wide as its widest line, and a rare line of wide letters is squeezed to fit.
+    const fontPx = (t) => Math.max(13, Math.round(CH * t * 0.95 * 2) / 2);
+    const lineH = (t) => Math.round(fontPx(t) * 1.4);
+    const colW = (t) => fontPx(t) * 0.47;
+    const maxTextW = (t) => Math.round(fontPx(t) * 19);
+    // A long reply gets a wider measure (and two more lines), so it reads like a paragraph, not a ticker.
+    const LONG = 220, LONG_COLS = 56, LONG_LINES = 9;
+    const isLong = (bb) => bb.kind === 'speech' && !bb.input && bb.text.length > LONG;
     const T = () => clamp(k.P * 0.42, 1.4, 2.4);
-    const G = R.glass, { TEXT: TEXT_INK, ACC: TEXT_ACCENT } = G;
+    const textFont = (fpx, weight = 500, italic = false) => `${italic ? 'italic ' : ''}${weight} ${fpx}px ${G.FONT}`;
+    // Where each letter of a line starts (and where the line ends), in px: measured run by run in the font each run
+    // is drawn in, and kept on the line (wrap makes new lines whenever the text changes).
+    const mctx = document.createElement('canvas').getContext('2d');
+    const lineXs = (bb, line, fpx, base) => {
+      const key = `${fpx}|${base}`;
+      if (line.xk === key) return line.xs;
+      const n = line.s.length, xs = new Float32Array(n + 1), md = R.md, sty = bb?.sty;
+      const fontAt = (j) => { const st = sty?.[line.start + j] ?? 0; return textFont(fpx, md && st & md.BOLD ? 700 : base, !!(md && st & md.ITAL)); };
+      let j = 0, x0 = 0;
+      while (j < n) {
+        const font = fontAt(j); let e = j + 1;
+        while (e < n && fontAt(e) === font) e++;
+        mctx.font = font;
+        for (let q = j + 1; q <= e; q++) xs[q] = x0 + mctx.measureText(line.s.slice(j, q)).width;
+        x0 = xs[e]; j = e;
+      }
+      line.xk = key; line.xs = xs;
+      return xs;
+    };
+    const linesW = (bb, lines, t) => { const fpx = fontPx(t), base = bb.kind === 'thought' ? 400 : 500; let w = 0; for (const l of lines) w = Math.max(w, lineXs(bb, l, fpx, base)[l.s.length]); return w; };
     // Padding inside a bubble. The thinking tag is slim, one line, with its three dots before the words.
     const DOTS_W = 24;
-    const padX = (bb) => (bb.kind === 'thought' ? 13 : k.P * 3), padY = (bb) => (bb.kind === 'thought' ? 5 : k.P * 3);
+    const padX = (bb) => (bb.kind === 'thought' ? 14 : Math.max(16, k.P * 4)), padY = (bb) => (bb.kind === 'thought' ? 6 : Math.max(12, k.P * 3));
     const dotsDx = (bb) => (bb.kind === 'thought' && bb.text ? DOTS_W + 10 : 0);
     // Under a question: how to answer it.
-    const HINT = 'enter to send · esc to skip', HINT_F = `400 11px ${G.MONO}`, HINT_H = 18;
+    const HINT = 'Enter to send · Esc to skip', HINT_F = `400 13px ${G.BODY}`, HINT_H = 22;
     const hintH = (bb) => (bb.input && !bb.input.listen && !bb.input.choices ? HINT_H : 0);
     // A yes/no question: its buttons sit in a row under it instead of the hint.
-    const CHOICE_GAP = 8, CHOICE_TOP = 12;
+    const CHOICE_GAP = 8, CHOICE_TOP = 10;
     const choicesW = (bb) => bb.input.choices.labels.reduce((s, l, i) => s + G.chipW(l) + (i ? CHOICE_GAP : 0), 0);
     // Was this right? under a reply that did something (host.js), the same chips as a yes/no question; once
     // answered, a short note in their place.
@@ -430,7 +458,7 @@
         bb.raw = (bb.raw ?? '') + s;
         const f = R.md ? R.md.flat(bb.raw) : { s: bb.raw, sty: null };
         bb.text = f.s; bb.sty = f.sty;
-        bb.lines = wrap(bb.text, bb.kind === 'thought' ? THINK_COLS : MAX_COLS);
+        bb.lines = wrap(bb.text, bb.kind === 'thought' ? THINK_COLS : isLong(bb) ? LONG_COLS : MAX_COLS);
         return this;
       },
       end() { bb.ended = true; return this; },
@@ -481,9 +509,10 @@
     // ---- layout targets ----
     const innerSize = (bb) => {
       const t = T();
-      if (bb.kind === 'thought' && !bb.text) return { cols: 4, rows: 1, w: DOTS_W + 6, h: CH * t };
+      const lh = lineH(t), cap = bb.expanded ? Math.max(maxTextW(t), W - 120) : isLong(bb) ? Math.min(W - 80, Math.round(maxTextW(t) * 1.4)) : maxTextW(t);
+      if (bb.kind === 'thought' && !bb.text) return { cols: 4, rows: 1, w: DOTS_W + 6, tw: DOTS_W + 6, h: lh };
       const maxCols = bb.kind === 'thought' ? THINK_COLS : bb.expanded ? Math.min(72, Math.floor((W - 80) / colW(t))) : MAX_COLS;
-      const maxRows = bb.kind === 'thought' ? THINK_LINES : bb.expanded ? Math.max(MAX_LINES, Math.floor((H * 0.62) / (CH * t))) : MAX_LINES;
+      const maxRows = bb.kind === 'thought' ? THINK_LINES : bb.expanded ? Math.max(MAX_LINES, Math.floor((H * 0.62) / lh)) : isLong(bb) ? LONG_LINES : MAX_LINES;
       if (bb.input) {
         const src = bb.text ? bb.lines : wrap(bb.input.placeholder || ' ', MAX_COLS);
         // A live transcript arrives in jumps, so its bubble is full width from the start and only grows down.
@@ -492,14 +521,18 @@
         const rows = clamp(src.length, 1, MAX_LINES);
         const meter = bb.input.listen ? (METER + 1) * k.P : 0;
         const footW = bb.input.choices ? choicesW(bb) : hintH(bb) ? G.textW(HINT, HINT_F) : 0;
-        return { cols, rows, maxRows: MAX_LINES, w: Math.max(cols * colW(t), footW), h: rows * CH * t + meter + footH(bb) };
+        // A live transcript is full width from the start; a typed answer starts with room for a few words.
+        const tw = Math.min(cap, Math.max(bb.input.listen ? cap : 18 * colW(t), linesW(bb, src, t) + 3));
+        return { cols, rows, maxRows: MAX_LINES, tw, w: Math.max(tw, footW), h: rows * lh + meter + footH(bb) };
       }
       const shownLines = bb.lines.filter((l) => l.start < Math.max(1, bb.shown) || l === bb.lines[0]);
       let cols = 4;
       for (const l of (bb.expanded ? bb.lines : shownLines)) cols = Math.max(cols, Math.min(l.s.length, maxCols));
       if (bb.lines.length > 1) cols = Math.max(cols, Math.min(maxCols, 18));
       const rows = clamp(bb.expanded ? bb.lines.length : shownLines.length, 1, maxRows);
-      return { cols, rows, maxRows, w: Math.max(cols * colW(t) + dotsDx(bb), bb.rate ? rateW(bb) : 0), h: rows * CH * t + (bb.rate ? footH(bb) : 0) };
+      // As wide as the widest line that's showing; once a second line starts, at least a comfortable measure.
+      const tw = Math.min(cap, Math.max(linesW(bb, bb.expanded ? bb.lines : shownLines, t), bb.lines.length > 1 ? Math.min(cap, 18 * colW(t)) : 0));
+      return { cols, rows, maxRows, tw, w: Math.max(tw + dotsDx(bb), bb.rate ? rateW(bb) : 0), h: rows * lh + (bb.rate ? footH(bb) : 0) };
     };
 
     const step = (bb, dt, env) => {
@@ -545,7 +578,7 @@
       bb.scrollTarget = clamp(bb.scrollTarget ?? 0, 0, Math.max(0, bb.lines.length - inner.rows));
       spring(bb.scroll, bb.scrollTarget, bb.input ? 300 : 120, bb.input ? 34 : 18, dt);
       bb.overflow = bb.lines.length > inner.rows;
-      bb.rows = inner.rows; bb.cols = inner.cols;
+      bb.rows = inner.rows; bb.cols = inner.cols; bb.tw = inner.tw;
       // Placement: above the head, else below, else beside; always fully inside the visible screen.
       // The thinking tag sits where the reply will open, so it turns into the reply without moving.
       const S = bounds(), edge = P * 2 + 4, gap = k.R * 0.5 + P * 2;
@@ -644,8 +677,8 @@
       const streaming = bb.kind !== 'thought' && (bb.shown < bb.text.length || (bb.input?.focused && !bb.input.processing && !bb.closing));
       if (streaming && f.w > 40) {
         const run = f.w - 32, u = pen.reduced ? 0.4 : (now * 0.8) % 1;
-        ctx.save(); ctx.shadowColor = G.rgba(G.ACC, 0.8); ctx.shadowBlur = 6; ctx.fillStyle = G.HOT;
-        ctx.fillRect(f.x + 8 + run * u, f.y - 0.25, 16, 1.5); ctx.restore();
+        ctx.save(); ctx.fillStyle = G.ACC;
+        ctx.fill(G.surface(f.x + 8 + run * u, f.y + 3, 16, 3, 1.5)); ctx.restore();
       }
       // Thinking: three small dots, one lit at a time; before the words when there are any.
       if (bb.kind === 'thought' && bb.cloud.x > 0.3) {
@@ -653,8 +686,8 @@
         for (let i = 0; i < 3; i++) {
           const on = i === lit;
           ctx.save();
-          if (on) { ctx.shadowColor = G.rgba(G.ACC, 0.8); ctx.shadowBlur = 6; } else ctx.globalAlpha *= 0.55;
-          ctx.fillStyle = on ? G.ACC : G.MID; ctx.beginPath(); ctx.arc(dx + 2 + i * 10, cy - (on ? 1.5 : 0), 2.3, 0, Math.PI * 2); ctx.fill();
+          if (!on) ctx.globalAlpha *= 0.4;
+          ctx.fillStyle = G.ACC; ctx.beginPath(); ctx.arc(dx + 3 + i * 9, cy - (on ? 1.5 : 0), 3, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
       }
@@ -664,7 +697,7 @@
         const n = Math.max(1, Math.floor((x1 - x0) / 5));
         while (inp.levels.length < n) inp.levels.unshift(0);
         if (inp.levels.length > n) inp.levels.splice(0, inp.levels.length - n);
-        ctx.save(); ctx.shadowColor = G.rgba(G.ACC, 0.6); ctx.shadowBlur = 4; ctx.fillStyle = G.ACC;
+        ctx.save(); ctx.fillStyle = G.ACC;
         for (let i = 0; i < n; i++) {
           let v = inp.levels[i];
           if (inp.processing) v = pen.reduced ? .5 : 0.15 + 0.7 * Math.max(0, Math.sin(now * 9 - i * 0.55)) ** 3;
@@ -695,11 +728,11 @@
       }
       // Long text: a thin scrollbar, and a little chevron while there's more below.
       if (bb.overflow && bb.kind === 'speech') {
-        const bx = f.x + f.w - 7, top = f.y + padY(bb), len = Math.max(4, f.h - padY(bb) * 2);
+        const bx = f.x + f.w - 8, top = f.y + padY(bb), len = Math.max(4, f.h - padY(bb) * 2);
         const total = bb.lines.length, frac = bb.rows / total, pos = bb.scroll.x / Math.max(1, total - bb.rows);
         const tl = Math.max(6, len * frac), t0 = top + (len - tl) * clamp(pos, 0, 1);
-        ctx.fillStyle = G.rgba(G.ACC, 0.15); ctx.fillRect(bx, top, 2, len);
-        ctx.fillStyle = G.ACC; ctx.fillRect(bx, t0, 2, tl);
+        ctx.fillStyle = G.rgba(G.ACC, 0.2); ctx.fill(G.surface(bx, top, 3, len, 1.5));
+        ctx.fillStyle = G.ACC; ctx.fill(G.surface(bx, t0, 3, tl, 1.5));
         if (bb.ended && bb.scroll.x < total - bb.rows - 0.05) {
           const cx = f.x + f.w - 20, cy = f.y + f.h - 7 + (Math.sin(now * 6) > 0 ? 1 : 0);
           ctx.fillStyle = G.HOT;
@@ -715,11 +748,11 @@
       const ph = bb.input && !bb.text;
       const fr = bb.frame;
       if (!fr || (!bb.text && !bb.input)) return;
-      const P = k.P, t = T(), dpr = env.dpr || 1, cw = colW(t), lh = CH * t;
+      const P = k.P, t = T(), dpr = env.dpr || 1, cw = colW(t), lh = lineH(t);
       const fade = bb.closing ? clamp(1 - bb.closing / 0.25, 0, 1) : clamp((bb.age - 0.08) / 0.2, 0, 1);
       if (fade <= 0 || bb.pop.x < 0.6) return;
       const ix = fr.x + padX(bb) + dotsDx(bb), iy = fr.y + padY(bb);
-      const iw = bb.cols * cw, ih = bb.rows * lh;
+      const iw = bb.tw ?? bb.cols * cw, ih = bb.rows * lh;
       const pw = Math.ceil(iw * dpr) + 2, phh = Math.ceil(ih * dpr) + 2;
       if (tcan.width !== pw || tcan.height !== phh) { tcan.width = pw; tcan.height = phh; }
       tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -737,7 +770,7 @@
         let f = fonts.get(st);
         if (!f) {
           const w = st & (md?.BOLD ?? 0) ? 700 : base, it = st & (md?.ITAL ?? 0) ? 'italic ' : '';
-          f = `${it}${w} ${fpx}px ${G.MONO}`; fonts.set(st, f);
+          f = textFont(fpx, w, !!it); fonts.set(st, f);
         }
         return f;
       };
@@ -763,12 +796,15 @@
           }
           continue;
         }
+        // Each letter is drawn where the measured line puts it; a line wider than the bubble is squeezed to fit.
+        const xs = lineXs(ph ? null : bb, line, fpx, base), full = xs[line.s.length], squeeze = full > iw ? iw / full : 1;
+        if (squeeze < 1) { tctx.save(); tctx.scale(squeeze, 1); }
         for (let j = 0; j < line.s.length; j++) {
           const idx = line.start + j;
           if (idx >= shown) break;
           if (line.s[j] === ' ') {
             // A link's underline runs on under the spaces between its words.
-            if (R.md && (bb.sty?.[idx] ?? 0) & R.md.LINK && (bb.sty?.[idx + 1] ?? 0) & R.md.LINK) { tctx.fillStyle = TEXT_ACCENT; tctx.fillRect(j * cw, cy + lh * 0.36, cw, Math.max(1, t * 0.4)); }
+            if (R.md && (bb.sty?.[idx] ?? 0) & R.md.LINK && (bb.sty?.[idx + 1] ?? 0) & R.md.LINK) { tctx.fillStyle = TEXT_ACCENT; tctx.fillRect(xs[j], cy + lh * 0.4, xs[j + 1] - xs[j], Math.max(1, t * 0.5)); }
             continue;
           }
           const em = emojiAt(line.s, j);
@@ -777,22 +813,24 @@
           // in place: a little hop per letter made the line being read shake while it streamed in.
           const st = ph ? 0 : bb.sty?.[idx] ?? 0, f = fontFor(st);
           if (f !== curFont) { tctx.font = f; curFont = f; }
-          const age = ph ? 9 : now - (bb.at[idx] ?? 0), x = j * cw + (em ? cw * 0.15 : 0), y = cy;
+          const age = ph ? 9 : now - (bb.at[idx] ?? 0), x = xs[j], y = cy, end = xs[j + (em ? em.n : 1)];
           const marked = md && st & (md.CODE | md.LINK);
-          tctx.fillStyle = age < 0.12 ? '#ffffff' : marked ? accent : ink;
+          tctx.fillStyle = age < 0.12 ? G.ACC : marked ? accent : ink;
           tctx.fillText(ch, x, y);
-          if (md && st & md.LINK) tctx.fillRect(x, cy + lh * 0.36, cw, Math.max(1, t * 0.4));
+          if (md && st & md.LINK) tctx.fillRect(x, cy + lh * 0.4, end - x, Math.max(1, t * 0.5));
           if (em) j += em.n - 1;
         }
+        if (squeeze < 1) tctx.restore();
       }
       tctx.globalAlpha = 1;
       if (bb.input?.focused && !bb.input.listen && !bb.input.choices && Math.floor((now - bb.input.caretAt) * 2.2) % 2 === 0) {
         // caret where the next letter goes (or at the start, over the placeholder)
         let li = 0, col = 0;
         if (bb.text) ({ li, col } = caretAt(bb.lines, bb.input.caret ?? bb.text.length));
-        if (col >= bb.cols) col = bb.cols - 1;
+        const cl = bb.text ? bb.lines[li] : null, cxs = cl ? lineXs(bb, cl, fpx, base) : null;
+        const cx = cxs ? Math.min(iw - 2, cxs[Math.min(col, cl.s.length)] * Math.min(1, iw / (cxs[cl.s.length] || 1))) : 0;
         const cy = (li - s0) * lh;
-        if (cy > -1 && cy < ih) { tctx.fillStyle = css(HOT); tctx.fillRect(col * cw + 0.5, cy + lh * 0.15, Math.max(1.5, t * 0.8), lh * 0.7); }
+        if (cy > -1 && cy < ih) { tctx.fillStyle = G.TEXT; tctx.fillRect(cx + 0.5, cy + lh * 0.15, Math.max(1.5, t * 0.8), lh * 0.7); }
       }
       // Clip to the frame as it is this instant: it may still be growing, or shrinking away on close.
       const cx1 = fr.x + fr.w - padX(bb) + 2, cy1 = fr.y + fr.h - padY(bb) - (bb.input?.listen ? (METER + 1) * P : 0) - footH(bb) + 2;
@@ -806,19 +844,19 @@
     };
 
     // ---- the task tag under the body: a spinner, what it's doing (dim) and what on (bright), then a tick or a cross ----
-    const TAG_VERB = `400 12px ${G.MONO}`, TAG_THING = `500 12px ${G.MONO}`, TAG_H = 30, TAG_MAX = 340;
+    const TAG_VERB = `400 14px ${G.BODY}`, TAG_THING = `600 14px ${G.BODY}`, TAG_H = 34, TAG_MAX = 440;
     // label is the verb ("running"), detail the thing ("npm test"); a label alone shows bright.
     const tagWords = (st) => {
       if (st.words) return st.words;
       const up = (s) => s.charAt(0).toUpperCase() + s.slice(1); // sentence case, like the capsule's status
-      const verb = st.detail ? up(String(st.label ?? '')) : '', room = TAG_MAX - 50 - (verb ? G.textW(verb, TAG_VERB) + 7 : 0);
+      const verb = st.detail ? up(String(st.label ?? '')) : '', room = TAG_MAX - 56 - (verb ? G.textW(verb, TAG_VERB) + 7 : 0);
       let thing = st.detail ? String(st.detail) : up(String(st.label || ''));
       if (G.textW(thing, TAG_THING) > room) { while (thing.length > 1 && G.textW(`${thing}…`, TAG_THING) > room) thing = thing.slice(0, -1); thing = `${thing.trimEnd()}…`; }
       return (st.words = { verb, thing });
     };
     const tagBox = (st) => {
       const { verb, thing } = tagWords(st);
-      const w = Math.round(36 + (verb ? G.textW(verb, TAG_VERB) + 7 : 0) + G.textW(thing, TAG_THING) + 14);
+      const w = Math.round(38 + (verb ? G.textW(verb, TAG_VERB) + 7 : 0) + G.textW(thing, TAG_THING) + 18);
       // With a bubble open, placed from where the bubble holds still (its anchor), so the tag holds still with it.
       const g = tagPlace({ w, h: TAG_H }, { x: b?.ax ?? m.x, y: b?.ay ?? m.y, r: k.R }, bounds(), b && { side: b.side, x: b.x.x, y: b.y.x, w: b.w.x, h: b.h.x }, b?.tagSpot);
       if (b) b.tagSpot = g.spot;
@@ -831,22 +869,22 @@
       ctx.save();
       ctx.globalAlpha *= alpha;
       ctx.translate(0, pen.reduced ? 0 : -6 * (1 - u) ** 2);
-      G.chrome(ctx, g.x, g.y, g.w, g.h, { edge: fail ? G.CORAL : G.BORDER });
+      G.chrome(ctx, g.x, g.y, g.w, g.h, { edge: fail ? G.CORAL : null });
       const sx = g.x + 20, sy = g.y + g.h / 2;
       if (!st.status) {
         R.toolSymbol(ctx, st.name, sx, sy);
         // Its progress along the bottom edge when known, else a light running along it.
         const run = g.w - 32;
-        ctx.save(); ctx.shadowColor = G.rgba(G.ACC, 0.8); ctx.shadowBlur = 6; ctx.fillStyle = G.ACC;
-        if (st.p != null) ctx.fillRect(g.x + 16, g.y + g.h - 1.5, run * clamp(st.p, 0, 1), 1.5);
-        else ctx.fillRect(g.x + 16 + (run - 14) * (pen.reduced ? 0.3 : (now * 0.9) % 1), g.y + g.h - 1.5, 14, 1.5);
+        ctx.save(); ctx.fillStyle = G.ACC;
+        if (st.p != null) ctx.fill(G.surface(g.x + 16, g.y + g.h - 5, Math.max(3, run * clamp(st.p, 0, 1)), 3, 1.5));
+        else ctx.fill(G.surface(g.x + 16 + (run - 14) * (pen.reduced ? 0.3 : (now * 0.9) % 1), g.y + g.h - 5, 14, 3, 1.5));
         ctx.restore();
       } else if (!fail) {
         G.pen(ctx, [[sx - 5, sy], [sx - 2, sy + 3], [sx + 6, sy - 5]], G.ACC, 2);
       } else {
         for (const d of [-4, 4]) G.pen(ctx, [[sx - 4, sy - d], [sx + 4, sy + d]], G.CORAL, 2);
       }
-      let tx = g.x + 36;
+      let tx = g.x + 38;
       if (verb) tx += G.typed(ctx, verb, tx, sy + 0.5, TAG_VERB, G.DIM, (st.age - 0.08) / 0.25) + 7;
       G.typed(ctx, thing, tx, sy + 0.5, TAG_THING, fail ? G.CORAL : G.TEXT, (st.age - 0.2) / 0.35);
       ctx.restore();

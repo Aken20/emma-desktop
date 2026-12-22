@@ -237,7 +237,7 @@
           const sx = bx + h.s * R * 0.62, sy = by + R * 0.18;
           const x = Roamie.lerp(sx, bx + h.o.x, arms), y = Roamie.lerp(sy, by + h.o.y, arms);
           if (ctx) {
-            const r = R * .22 * Math.min(1, arms * 1.25), g = Roamie.glass;
+            const r = R * .22 * Math.min(1, arms * 1.25), g = Roamie.glass.LED;
             ctx.save(); ctx.translate(x, y); ctx.rotate(h.s * .4);
             ctx.beginPath(); ctx.ellipse(0, 0, r, r * 1.08, 0, 0, Math.PI * 2);
             ctx.fillStyle = g.ACC; ctx.fill(); ctx.strokeStyle = g.INKDARK; ctx.lineWidth = 1.4; ctx.stroke();

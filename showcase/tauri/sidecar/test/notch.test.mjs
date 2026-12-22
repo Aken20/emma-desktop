@@ -43,7 +43,9 @@ const ctx = {
   getComputedStyle: () => ({}),
 };
 ctx.window.Roamie = { safe: { top: 38, notch: { x: 666, w: 180, h: 38 } }, wake: noop };
-vm.runInNewContext(fs.readFileSync(new URL('../../../roamies/notch.js', import.meta.url), 'utf8'), ctx);
+// The capsule takes its colours from the theme, which every page loads first.
+vm.createContext(ctx);
+for (const f of ['theme.js', 'notch.js']) vm.runInContext(fs.readFileSync(new URL(`../../../roamies/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
 const R = ctx.window.Roamie;
 const sr = els.find((e) => e.className === 'nc-sr');
 const flush = () => { while (timers.length) timers.shift()(); };
@@ -271,7 +273,7 @@ for (const linux of [false, true]) {
   els.length = 0;
   const c = {
     ...ctx, matchMedia: () => ({ matches: false, addEventListener: noop }),
-    window: { ...(linux ? { ROAMIE_LINUX: 'x11' } : {}), Roamie: { safe: { top: 30 }, wake: noop } },
+    window: { ...(linux ? { ROAMIE_LINUX: 'x11' } : {}), EmmaTheme: ctx.window.EmmaTheme, Roamie: { safe: { top: 30 }, wake: noop } },
   };
   vm.runInNewContext(fs.readFileSync(new URL('../../../roamies/notch.js', import.meta.url), 'utf8'), c);
   const cap = els.find((e) => e.className?.startsWith?.('nc '));

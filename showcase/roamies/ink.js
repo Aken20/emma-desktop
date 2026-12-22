@@ -8,8 +8,8 @@
   if (!R || typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- look
-  const { ACC, HOT, MID, DEEP, EDGE, GLASS, TEXT, DIM, INKDARK, MONO, CORAL, DATA, BORDER, PANEL, rgba, surface, chrome, chipFace, motion } = R.glass;
-  const TONES = { accent: ACC, teal: ACC, amber: DATA[2], coral: CORAL, lilac: DATA[3], sky: DATA[1], lime: DATA[5], red: '#ff6b6b', white: HOT };
+  const { ACC, HOT, MID, DEEP, EDGE, GLASS, TEXT, DIM, INKDARK, FONT, MONO, CORAL, DATA, BORDER, PANEL, LIT, LIT_HOT, rgba, surface, chrome, chipFace, motion } = R.glass;
+  const TONES = { accent: ACC, teal: ACC, amber: DATA[2], coral: CORAL, lilac: DATA[3], sky: DATA[1], lime: DATA[5], red: CORAL, white: HOT };
   const tone = (t) => TONES[t] || ACC;
   const now = () => performance.now() / 1000;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -212,8 +212,11 @@
     }
     return { Lf, Rt, hw };
   }
-  const colorOf = (m, color) => { const rc = m.recolor; return rc && now() - rc < 0.5 ? mixHex(m.color0, color, (now() - rc) / 0.5) : color; };
-  function pen(base, lit, m, pts, p, color, o = {}) {
+  // A mark drawn straight on the desktop (screen: true) has no cream under it: its gold is the bright one and its
+  // lightest ink is cream, inside the dark rim. On a card the same names mean the deep gold and the plum ink.
+  const lit = (c) => (c === ACC ? LIT : c === HOT || c === MID ? LIT_HOT : c);
+  const colorOf = (m, color) => { if (m.screen) color = lit(color); const rc = m.recolor; return rc && now() - rc < 0.5 ? mixHex(m.screen ? lit(m.color0) : m.color0, color, (now() - rc) / 0.5) : color; };
+  function pen(base, lit, m, pts, p, color, o = {}) { // (lit here is the glowing layer's context)
     if (p <= 0 || !pts || pts.length < 2) return;
     if (p < 1) touch(0.1);
     const key = o.key || 'o', w = o.w || 2.8;
@@ -224,14 +227,17 @@
     for (let i = k; i >= 0; i--) body.lineTo(ol.Rt[i][0], ol.Rt[i][1]);
     body.closePath();
     const c = colorOf(m, color);
+    // The dark rim is for lines on the desktop; on a card's cream the ink needs none.
+    const rim = !m.card;
     base.save(); lit.save(); base.lineJoin = 'round'; base.lineWidth = 2; base.strokeStyle = base.fillStyle = EDGE; lit.fillStyle = c;
-    base.stroke(body); lit.fill(body);
-    for (const i of [0, k]) for (const ctx of [base, lit]) {
+    if (rim) base.stroke(body);
+    lit.fill(body);
+    for (const i of [0, k]) for (const ctx of rim ? [base, lit] : [lit]) {
       ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], ol.hw[i] + (ctx === base ? 1 : 0), 0, Math.PI * 2); ctx.fill();
     }
     base.restore(); lit.restore();
   }
-  // Words typing themselves in; the last couple land white.
+  // Words typing themselves in; the last couple land in gold.
   function typed(c, str, x, y, font, color, u, o = {}) {
     str = String(str ?? '');
     c.save(); c.font = R.rtlFont(str, font); c.textBaseline = o.baseline || 'alphabetic'; c.textAlign = 'left';
@@ -240,9 +246,9 @@
     const n = reduced() ? str.length : Math.floor(str.length * clamp(u, 0, 1));
     // Still typing in: keep repainting until it's all there (a card stopped after 1.5 s, freezing long text mid-word).
     if (n < str.length) touch(0.1);
-    if (o.rim) { c.lineWidth = o.rim; c.strokeStyle = EDGE; c.lineJoin = 'round'; c.strokeText(str.slice(0, n), x0, y); }
+    if (o.rim) { c.lineWidth = o.rim; c.strokeStyle = o.rimColor || GLASS; c.lineJoin = 'round'; c.strokeText(str.slice(0, n), x0, y); }
     if (n >= str.length || o.land === false) { c.fillStyle = color; c.fillText(str.slice(0, n), x0, y); }
-    else { const head = str.slice(0, Math.max(0, n - 2)); c.fillStyle = color; c.fillText(head, x0, y); c.fillStyle = '#ffffff'; c.fillText(str.slice(head.length, n), x0 + c.measureText(head).width, y); }
+    else { const head = str.slice(0, Math.max(0, n - 2)); c.fillStyle = color; c.fillText(head, x0, y); c.fillStyle = o.rimColor ? LIT_HOT : ACC; c.fillText(str.slice(head.length, n), x0 + c.measureText(head).width, y); }
     c.restore();
     return full;
   }
@@ -282,7 +288,7 @@
   // The card fonts load on first use; measuring before they arrive gave widths for the fallback font, and the text
   // then grew past its card once the real one loaded. Everything waits for them once (never more than 1.5 s).
   let fontsOk = null;
-  const fontsReady = () => (fontsOk ??= Promise.race([Promise.all([`500 13px ${MONO}`, `700 11px ${MONO}`, `700 16px ${MONO}`].map((f) => document.fonts?.load(f))), sleep(1500)]).catch(() => {}));
+  const fontsReady = () => (fontsOk ??= Promise.race([Promise.all([`500 13px ${FONT}`, `700 11px ${FONT}`, `700 16px ${FONT}`].map((f) => document.fonts?.load(f))), sleep(1500)]).catch(() => {}));
   function wrapped(c, rows, x, y, lh, font, color, u) {
     const total = rows.reduce((s, r) => s + r.length + 1, 0);
     let left = reduced() ? total : Math.floor(total * clamp(u, 0, 1));
@@ -314,14 +320,14 @@
   }
   function burst(x, y, big) {
     const rr = big ? 16 : 7;
-    add({ z: 9, p: 1, box: [x - 50, y - 50, 100, 100], draw(b, l, t) { const u = (t - this.born) / (big ? 0.45 : 0.35); if (u >= 1) { this.alive = false; return; } const r = rr + u * (big ? 30 : 14); l.save(); l.globalAlpha *= 1 - u; l.strokeStyle = u < 0.3 ? HOT : ACC; l.lineWidth = 2; l.beginPath(); l.arc(x, y, r, 0, Math.PI * 2); l.stroke(); l.restore(); }, live: () => true });
+    add({ z: 9, p: 1, box: [x - 50, y - 50, 100, 100], draw(b, l, t) { const u = (t - this.born) / (big ? 0.45 : 0.35); if (u >= 1) { this.alive = false; return; } const r = rr + u * (big ? 30 : 14); l.save(); l.globalAlpha *= 1 - u; l.strokeStyle = u < 0.3 ? LIT_HOT : LIT; l.lineWidth = 2; l.beginPath(); l.arc(x, y, r, 0, Math.PI * 2); l.stroke(); l.restore(); }, live: () => true });
   }
 
   // ---------------------------------------------------------------- names: pixel tags on the calmest free spot
-  const CHIP = (k = 1) => `700 ${11 * k}px ${MONO}`;
-  const pillSize = (s) => [Math.round(textW(s, CHIP()) + 22), 23];
+  const CHIP = (k = 1) => `700 ${14 * k}px ${FONT}`;
+  const pillSize = (s) => [Math.round(textW(s, CHIP()) + 26), 28];
   function chip(b, x, y, w, h, str, age, o = {}) {
-    const k = o.k || 1, cx = x + w / 2, cy = y + h / 2 + 0.5, type = (age - 0.08) / (0.12 + String(str).length * 0.025), fill = o.color || ACC;
+    const k = o.k || 1, cx = x + w / 2, cy = y + h / 2 + 0.5, type = (age - 0.08) / (0.12 + String(str).length * 0.025), fill = o.color || TEXT;
     b.save(); b.globalAlpha *= reduced() ? 1 : clamp(age / .16, 0, 1);
     chipFace(b, x, y, w, h, { ...o, color: fill, filled: true });
     typed(b, str, cx, cy, CHIP(k), INKDARK, type, { anchor: 'middle', baseline: 'middle', land: false });
@@ -368,23 +374,23 @@
   }
   // A small report in our chrome near the cursor: copied, opening, handed off.
   function toast(str, sub, o = {}) {
-    const [x, y] = tipNow(), w = Math.min(420, Math.max(textW(str, `600 11px ${MONO}`), sub ? textW(sub, `400 11px ${MONO}`) : 0) + 50), h = sub ? 46 : 28;
+    const [x, y] = tipNow(), w = Math.min(460, Math.max(textW(str, `600 14px ${FONT}`), sub ? textW(sub, `400 13px ${FONT}`) : 0) + 58), h = sub ? 56 : 36;
     // Clear of the cursor, and stacked under any toast still showing (several actions in one beat).
     const S = scr(), live = marks.filter((m) => m.alive && m.kind === 'toast' && !m.leave);
     const below = live.reduce((yy, m) => Math.max(yy, m.box[1] + m.box[3] - 20 + 6), y + 30);
     const bx = clamp(x + 34, S[0] + 4, S[2] - w - 4), by = clamp(below, S[1] + 4, S[3] - h - 4);
-    const subText = sub ? ellipsize(String(sub).replace(/\s+/g, ' '), w - 44, `400 11px ${MONO}`) : '';
+    const subText = sub ? ellipsize(String(sub).replace(/\s+/g, ' '), w - 52, `400 13px ${FONT}`) : '';
     return add({ z: 8, p: 1, kind: 'toast', box: [bx - 4, by - 4, w + 8, h + 20], live: () => true, draw(b, l, t) {
       const u = clamp((t - this.born) / 0.25, 0, 1), out = this.leave ? clamp((t - this.leave) / 0.3, 0, 1) : 0;
       b.save(); b.globalAlpha *= 1 - out; b.translate(0, motion((1 - back(u)) * 10));
       chrome(b, bx, by, w, h);
-      const cx = bx + 16, cy = by + 14;
+      const cx = bx + 20, cy = by + 18;
       if (o.spin) {
         const start = motion(t * 5);
         b.beginPath(); b.arc(cx, cy, 6, start, start + 4.7); b.lineWidth = 2; b.lineCap = 'round'; b.strokeStyle = ACC; b.stroke();
       } else icon(b, cx, cy, 'check', ACC);
-      typed(b, ellipsize(str, w - 44, `600 11px ${MONO}`), bx + 32, by + 18, `600 11px ${MONO}`, TEXT, (t - this.born) / 0.4);
-      if (subText) typed(b, subText, bx + 32, by + 36, `400 11px ${MONO}`, DIM, (t - this.born - 0.2) / 0.6);
+      typed(b, ellipsize(str, w - 52, `600 14px ${FONT}`), bx + 38, by + 23, `600 14px ${FONT}`, TEXT, (t - this.born) / 0.4);
+      if (subText) typed(b, subText, bx + 38, by + 43, `400 13px ${FONT}`, DIM, (t - this.born - 0.2) / 0.6);
       b.restore();
       if (out >= 1) this.alive = false;
     } });
@@ -440,9 +446,9 @@
     },
     async label(m) { const box = rectOf(m), str = m.text || m.label, r = nameSpot(box, str); await fly(r[0] + r[2] - 8, r[1] + 19); sfx('pop'); pillMark(m.part, r, str); },
     async write(m) {
-      const [x0, y0, w0, h0] = rectOf(m), str = m.text || m.label, S0 = scr(), size = clamp(Math.min(m.size ?? 30, ((S0[2] - S0[0] - 40) / Math.max(1, textW(str, `700 30px ${MONO}`))) * 30), 12, 64), font = `700 ${size}px ${MONO}`, w = textW(str, font);
+      const [x0, y0, w0, h0] = rectOf(m), str = m.text || m.label, S0 = scr(), size = clamp(Math.min(m.size ?? 30, ((S0[2] - S0[0] - 40) / Math.max(1, textW(str, `700 30px ${FONT}`))) * 30), 12, 64), font = `700 ${size}px ${FONT}`, w = textW(str, font);
       const x = clamp(x0, scr()[0], scr()[2] - w), y = y0 + h0 + size * 1.05;
-      const s = add({ z: 4, part: m.part, screen: true, color: tone(m.tone), box: [x - 4, y - size, w + 8, size * 1.4], marked: [x, y - size, w, size * 1.2], draw(b) { typed(b, str, x, y, font, colorOf(this, this.color), this.p, { rim: 5 }); } });
+      const s = add({ z: 4, part: m.part, screen: true, color: tone(m.tone), box: [x - 4, y - size, w + 8, size * 1.4], marked: [x, y - size, w, size * 1.2], draw(b) { typed(b, str, x, y, font, colorOf(this, this.color), this.p, { rim: 5, rimColor: EDGE }); } });
       await trace(handLine([x, y - size * 0.3], [x + w, y - size * 0.3], { jitter: 1 }), 0.4 + str.length * 0.06, (e) => (s.p = e)); await rest(x + w, y);
     },
     async scroll(m) {
@@ -524,7 +530,7 @@
     async type(m) {
       // The sidecar has already typed it into the field (act_in_app's path); this shows where and what.
       const [x, y, w, h] = rectOf(m); await tap(x + Math.min(w * 0.3, 40), y + h / 2); sfx('focus');
-      const str = String(m.text), font = `400 12px ${MONO}`, n0 = now();
+      const str = String(m.text), font = `400 12px ${FONT}`, n0 = now();
       for (let i = 0; i < Math.min(str.length, 24); i++) { sfx('key'); await sleep(35 + Math.random() * 35); }
       add({ z: 4, part: m.part, screen: true, p: 1, box: [x - 4, y - 30, w + 8, h + 34], live: (t) => t - n0 < 3, draw(b, l, t) {
         const age = t - n0; if (age > 3.2) return;
@@ -604,7 +610,8 @@
     return Math.min(available, column);
   }
   function openingScale(m, w, h) {
-    const S = scr(), zoom = m.card_size === 'small' ? 0.8 : m.card_size === 'large' ? 1.1 : 1;
+    // Cards are laid out at 11 to 13 px type; they open zoomed so the smallest of it is over 13 px on screen.
+    const S = scr(), zoom = m.card_size === 'small' ? 1.2 : m.card_size === 'large' ? 1.45 : 1.3;
     return Math.min(zoom, cardWidth(m) / w, (S[3] - S[1] - 86) / (h + 14));
   }
 
@@ -628,7 +635,7 @@
   function cardHeader(b, x, y, w, m, title, age, reminders = false) {
     const right = x + w, cy = y + 13, px = right - (reminders ? 44 : 70);
     b.fillStyle = DEEP; b.fillRect(x + 10, y + 26, w - 20, 1);
-    const font = `500 11px ${MONO}`;
+    const font = `500 11px ${FONT}`;
     if (title) typed(b, ellipsize(String(title), w - (reminders ? 76 : 128), font), x + 14, y + 17, font, TEXT, age / 0.4);
     if (m.pinned) { b.fillStyle = ACC; b.fill(surface(px - 10, cy - 9, 20, 18)); }
     icon(b, px, cy, 'pin', m.pinned ? INKDARK : m.hoverPin ? HOT : DIM);
@@ -703,7 +710,7 @@
     if (m.tie?.rect) { const T = locRect(m.tie.rect), C = xf(c, [x, y, w, h]), tc = [T[0] + T[2] / 2, T[1] + T[3] / 2]; await arrow(m.part, edgeToward(T, [C[0] + C[2] / 2, C[1] + C[3] / 2], 6), edgeToward(C, tc, 6), { bend: -0.2, screen: false }); }
     return c;
   }
-  const BODY = `400 13px ${MONO}`, SMALL = `400 11px ${MONO}`;
+  const BODY = `500 13px ${FONT}`, SMALL = `400 11px ${FONT}`;
   // Drawn checklists that are up, by part: each takes its new items (listItems).
   const lists = new Map();
   // The tallest a card may be: the screen less its margins and the caption.
@@ -724,7 +731,7 @@
     return hits;
   }
   const loadIcons = (list) => (list ?? []).map((s) => { const o = { ...s }; if (s.icon) { o.img = new Image(); o.img.onload = () => touch(); o.img.src = s.icon; } return o; });
-  const MODEL_FONT = `600 10px ${MONO}`;
+  const MODEL_FONT = `600 11px ${FONT}`;
   function modelLabel(text) {
     const rows = wrapRows(text, 132, MODEL_FONT);
     return { rows, w: Math.max(...rows.map((r) => textW(r, MODEL_FONT))), h: rows.length * 13 };
@@ -744,7 +751,7 @@
   }
   const CARDS_DRAW = {
     async card(m) {
-      const HEAD = `600 20px ${MONO}`, srcs = loadIcons(m.sources);
+      const HEAD = `600 20px ${FONT}`, srcs = loadIcons(m.sources);
       // Use spare column width for long answers before scrolling.
       const lay = (w) => {
         const heads = m.heading ? wrapRows(m.heading, w - 40, HEAD) : [], head = heads.length ? heads.length * 26 + 14 : 0;
@@ -767,16 +774,16 @@
     },
     async note(m) {
       // All of it; a long note goes wider rather than very tall.
-      const narrow = wrapRows(m.text, 210 - 28, `500 13px ${MONO}`), w = narrow.length > 12 ? 320 : 210;
-      const rows = w === 210 ? narrow : wrapRows(m.text, w - 28, `500 13px ${MONO}`), h = 40 + rows.length * 19;
-      await card(m, w, h, function (b, l, t, x, y, age) { b.fillStyle = colorOf(this, this.color); b.fill(surface(x + 14, y + 10, 32, 3)); wrapped(b, rows, x + 14, y + 32, 19, `500 13px ${MONO}`, TEXT, age / (0.3 + m.text.length * 0.025)); }, { bar: false, edge: true });
+      const narrow = wrapRows(m.text, 210 - 28, `500 13px ${FONT}`), w = narrow.length > 12 ? 320 : 210;
+      const rows = w === 210 ? narrow : wrapRows(m.text, w - 28, `500 13px ${FONT}`), h = 40 + rows.length * 19;
+      await card(m, w, h, function (b, l, t, x, y, age) { b.fillStyle = colorOf(this, this.color); b.fill(surface(x + 14, y + 10, 32, 3)); wrapped(b, rows, x + 14, y + 32, 19, `500 13px ${FONT}`, TEXT, age / (0.3 + m.text.length * 0.025)); }, { bar: false, edge: true });
       sfx('page');
     },
     // A mind map: the topic on the left, its branches beside it, each branch's points behind a +. A click on a branch
     // opens or closes its points (the map slides to make room); a click on the topic opens or closes them all. The
     // card is sized for everything open, so nothing moves out from under the pointer.
     async mindmap(m) {
-      const ROOTF = `700 16px ${MONO}`, RW = 150, BW = 160, LW = 180, GAP = 36, PX = 16;
+      const ROOTF = `700 16px ${FONT}`, RW = 150, BW = 160, LW = 180, GAP = 36, PX = 16;
       const rootRows = wrapRows(m.title || 'topic', RW - 20, ROOTF), rootH = rootRows.length * 20 + 18;
       const B = (m.branches ?? []).slice(0, 8).map((q) => {
         const rows = wrapRows(q.text, BW - 40, BODY), leaves = (q.items ?? []).slice(0, 6).map((it) => { const r = wrapRows(it, LW - 20, SMALL); return { rows: r, h: r.length * 14 + 12 }; });
@@ -857,7 +864,7 @@
     // A checklist: a click on a ring ticks an item off (or back), on its words edits it, and "+ Add" adds one. The
     // sidecar asks for the words and hears every change (list_card), and sends the new items back (listItems).
     async list(m) {
-      const TITLE = `600 18px ${MONO}`, S = { items: m.items.map(String), done: m.items.map(() => false), born: [], ver: m.items.map(() => 0), down: 0 };
+      const TITLE = `600 18px ${FONT}`, S = { items: m.items.map(String), done: m.items.map(() => false), born: [], ver: m.items.map(() => 0), down: 0 };
       const ticked = new Map(), ink = new Map();
       // The whole title and every point in full: 280 wide, wider while a point runs past three lines or it's too tall.
       const lay = (w) => {
@@ -925,7 +932,7 @@
       for (let i = 0; i < S.items.length; i++) { touch(0.5); await sleep(260); }
     },
     async clip(m) {
-      const TF = `700 18px ${MONO}`, CF = `400 12px ${MONO}`;
+      const TF = `700 18px ${FONT}`, CF = `400 12px ${FONT}`;
       // The whole title and text: 320 wide, 420 when long.
       const lay = (w) => { const title = wrapRows(m.title, w - 36, TF), rows = wrapRows(m.text, w - 36, CF); return { w, title, rows, h: 26 + 62 + (title.length - 1) * 22 + rows.length * 18 }; };
       let L = lay(320);
@@ -975,8 +982,8 @@
         q.line = handLine(from, to, { jitter: 0.3, bow: rnd(-0.01, 0.01) }); q.to = to;
       }
       // The whole caption: a short one big, a long one in body type; the credit under it.
-      const long = cap.length > 60, CAPF = long ? `400 12px ${MONO}` : `700 16px ${MONO}`, capLh = long ? 17 : 20;
-      const capRows = cap ? wrapRows(cap, w - 24, CAPF) : [], credRows = m.credit ? wrapRows(m.credit, w - 24, `400 10px ${MONO}`) : [];
+      const long = cap.length > 60, CAPF = long ? `400 12px ${FONT}` : `700 16px ${FONT}`, capLh = long ? 17 : 20;
+      const capRows = cap ? wrapRows(cap, w - 24, CAPF) : [], credRows = m.credit ? wrapRows(m.credit, w - 24, `400 11px ${FONT}`) : [];
       // 12 above the picture, 12 between it and the caption, as at its sides.
       const capY = 12 + ah + 12 + (long ? 12 : 15), credY = capRows.length ? capY + (capRows.length - 1) * capLh + 16 : 12 + ah + 12 + 10;
       const h = 26 + 12 + ah + 12 + capRows.length * capLh + credRows.length * 14 + 12;
@@ -992,7 +999,7 @@
         }
         b.restore();
         capRows.forEach((r, i) => typed(b, r, x + w / 2, y + capY + i * capLh, CAPF, TEXT, (age - 0.6 - i * 0.15) / 0.5, { anchor: 'middle' }));
-        credRows.forEach((r, i) => typed(b, r, x + w / 2, y + credY + i * 14, `400 10px ${MONO}`, DIM, (age - 0.8) / 0.4, { anchor: 'middle' }));
+        credRows.forEach((r, i) => typed(b, r, x + w / 2, y + credY + i * 14, `400 11px ${FONT}`, DIM, (age - 0.8) / 0.4, { anchor: 'middle' }));
         named.forEach((q, i) => {
           if (q.p <= 0) return;
           pen(b, l, this, placed(this, `n${i}`, q.line, x, y), q.p, this.color, { key: `n${i}`, w: 2.2 });
@@ -1093,7 +1100,7 @@
           // Centred on its dot, but never past the card's edges.
           const inCard = (str, font) => { const tw = textW(str, font); return clamp(px, x + 10 + tw / 2, x + w - 10 - tw / 2); };
           const inCol = (str) => { const tw = textW(str, SMALL); return clamp(px, x + cols[i][0] + tw / 2, x + cols[i][1] - tw / 2); };
-          const when = `700 15px ${MONO}`, rows = words[i], n = rows.length;
+          const when = `700 15px ${FONT}`, rows = words[i], n = rows.length;
           typed(b, e.when, inCard(e.when, when), y + ty + (up ? -18 : 34), when, TEXT, a / 0.3, { anchor: 'middle' });
           rows.forEach((r, k) => typed(b, r, inCol(r), y + ty + (up ? -36 - (n - 1 - k) * 13 : 50 + k * 13), SMALL, DIM, (a - 0.1 - k * 0.1) / 0.4, { anchor: 'middle' }));
         });
@@ -1230,7 +1237,7 @@
   const ATOM_TONE = { O: 'coral', N: 'sky', S: 'amber', P: 'lilac', F: 'lime', Cl: 'lime', Br: 'coral', I: 'lilac' };
   async function drawMolecule(m) {
     const mol = m.mol, { pos, rings } = layoutMolecule(mol), w = 320, bw = w - 48, bh = 214;
-    const cap = m.label || m.text || '', CAPF = `700 16px ${MONO}`, capRows = cap ? wrapRows(cap, w - 24, CAPF) : [];
+    const cap = m.label || m.text || '', CAPF = `700 16px ${FONT}`, capRows = cap ? wrapRows(cap, w - 24, CAPF) : [];
     const h = 26 + 270 + Math.max(0, capRows.length - 1) * 20;
     const bx = boxOf(pos), s = Math.min(bw / Math.max(bx[2], 1), bh / Math.max(bx[3], 1), 34);
     const P2 = pos.map(([x, y]) => [24 + (x - bx[0]) * s + (bw - bx[2] * s) / 2, 18 + (y - bx[1]) * s + (bh - bx[3] * s) / 2]);
@@ -1265,7 +1272,7 @@
         if (!lab || born[i] == null) return;
         const [px, py] = [P2[i][0] + x, P2[i][1] + y], a = mol.atoms[i];
         dot(b, px, py, 9, PANEL);
-        typed(b, lab, px, py + 4, `700 13px ${MONO}`, tone(ATOM_TONE[a.el] || 'white'), (t - born[i]) / 0.25, { anchor: 'middle', rim: 4, land: false });
+        typed(b, lab, px, py + 4, `700 13px ${FONT}`, tone(ATOM_TONE[a.el] || 'white'), (t - born[i]) / 0.25, { anchor: 'middle', rim: 4, land: false });
       });
       capRows.forEach((r, i) => typed(b, r, x + w / 2, y + 256 + i * 20, CAPF, TEXT, (age - 0.5 - i * 0.15) / 0.5, { anchor: 'middle' }));
     }, { title: 'molecule' });
@@ -1290,7 +1297,7 @@
   // How far a small stroke has got; all the way at once with reduced motion.
   const strokeAt = (age, dur) => (reduced() ? 1 : clamp(age / dur, 0, 1));
   const placed = (m, key, pts, ox, oy) => { const c = (m.__at ??= {})[key]; return c && c.x === ox && c.y === oy ? c.pts : (m.__at[key] = { x: ox, y: oy, pts: pts.map(([px, py]) => [px + ox, py + oy]) }).pts; };
-  const TH = `600 11px ${MONO}`, TD = `400 12px ${MONO}`, TD1 = `600 12px ${MONO}`;
+  const TH = `600 11px ${FONT}`, TD = `400 12px ${FONT}`, TD1 = `600 12px ${FONT}`;
   const tickPts = () => handPath([[0, 6], [4, 10], [12, 0]], 0.3), crossPts = () => [handLine([1, 0], [11, 10], { jitter: 0.3 }), handLine([11, 0], [1, 10], { jitter: 0.3 })];
   async function drawTable(m) {
     const cols = m.columns, n = cols.length, PX = 12, LH = 17, EDGE_X = 10;
@@ -1361,7 +1368,7 @@
   // ---------------------------------------------------------------- flow diagrams
   // The sidecar sends the layers (which nodes share a row, in what order, and the lanes long links pass through);
   // here they get sizes from their words and places, and the links between them become pen strokes.
-  const NODEF = `500 12px ${MONO}`;
+  const NODEF = `500 12px ${FONT}`;
   const bez = (a, c1, c2, b, n = 14) => Array.from({ length: n + 1 }, (_, k) => { const t = k / n, u = 1 - t; return [0, 1].map((d) => u * u * u * a[d] + 3 * u * u * t * c1[d] + 3 * u * t * t * c2[d] + t * t * t * b[d]); });
   // right: layers run left to right instead of top to bottom. wrapW: the widest a node's words may be.
   function layoutFlow(m, right, wrapW) {
@@ -1581,7 +1588,7 @@
     c.restore();
   }
   async function drawMath(m) {
-    const FS = 18, GUT = 30, PADR = 20, NLH = 14, NUMF = `500 10px ${MONO}`;
+    const FS = 18, GUT = 30, PADR = 20, NLH = 14, NUMF = `500 11px ${FONT}`;
     // Every step at full size; the card as wide as the widest (300 to 560), and a step wider than that is set smaller to fit.
     const raw = m.steps.map((st) => texBox(st.tree, FS)), w = clamp(Math.ceil(Math.max(...raw.map((q) => q.w))) + GUT + 20 + PADR, 300, 560), room = w - GUT - 20 - PADR;
     // A step too wide for the card: a little smaller first (down to 13 px), then carried on to more lines, breaking
@@ -1657,7 +1664,7 @@
       return [p[0] + (dx / n) * d, p[1] + (dy / n) * d];
     };
     // Words already placed (names of points, then angles, then lines): later ones keep off them.
-    const LAB = `600 12px ${MONO}`, taken = [], names = new Map(vs.map((v) => [v.id, away(v.id, 13)]));
+    const LAB = `600 12px ${FONT}`, taken = [], names = new Map(vs.map((v) => [v.id, away(v.id, 13)]));
     const spot = (str, font, cx, cy) => [cx - textW(str, font) / 2 - 2, cy - 8, textW(str, font) + 4, 16];
     for (const v of vs) taken.push(spot(v.id, LAB, ...names.get(v.id)));
     const lineSpots = (q) => {
@@ -1726,7 +1733,7 @@
   // world.js. Longitudes are squeezed by the view's latitude so shapes look right; no streets, no terrain.
   async function drawMap(m) {
     const world = R.world, [vw, vs, ve, vn] = m.view, lon0 = (vw + ve) / 2, lat0 = (vs + vn) / 2, kx = Math.max(0.3, Math.cos((lat0 * Math.PI) / 180));
-    const PW = Math.max(0.5, (ve - vw) * kx), PH = Math.max(0.5, vn - vs), X0 = 12, Y0 = 10, NAMEF = `600 11px ${MONO}`;
+    const PW = Math.max(0.5, (ve - vw) * kx), PH = Math.max(0.5, vn - vs), X0 = 12, Y0 = 10, NAMEF = `600 11px ${FONT}`;
     // 420 wide for most places, wider for a wide one (the world, Russia); a tall one (Chile, Norway) is narrower
     // instead of very tall.
     let mw = PW / PH > 1.8 ? Math.min(560, scr()[2] - scr()[0] - 60) : 420, mh = (mw * PH) / PW;
@@ -1816,7 +1823,7 @@
   // a colour) and shows why; the last Next shows the score and tells the sidecar which options were picked. From the
   // score, Try again goes round all of it and Retry missed only the ones they got wrong.
   async function drawQuiz(m) {
-    const qs = m.questions, QF = `600 13px ${MONO}`, PAD = 18, OPX = 34, NUMF = `500 10px ${MONO}`;
+    const qs = m.questions, QF = `600 13px ${FONT}`, PAD = 18, OPX = 34, NUMF = `500 11px ${FONT}`;
     const lay = (w) => {
       const pages = qs.map((q) => {
         const text = wrapRows(q.text, w - 2 * PAD, QF), opts = q.options.map((o) => wrapRows(o, w - 2 * PAD - OPX - 10, TD)), why = q.explain ? wrapRows(q.explain, w - 2 * PAD, SMALL) : [], tops = [];
@@ -1829,7 +1836,7 @@
     let L = lay(360);
     if (L.h > maxCardH()) L = lay(Math.min(460, cardWidth(m)));
     // Sized for the questions; the score page lists every question, so it grows the card (and scrolls past the screen).
-    const { w, pages, sum } = L, hQ = L.h, SCOREF = `700 30px ${MONO}`, all = qs.map((_, i) => i), picks = [], marks = new Map();
+    const { w, pages, sum } = L, hQ = L.h, SCOREF = `700 30px ${FONT}`, all = qs.map((_, i) => i), picks = [], marks = new Map();
     const S = { order: all, i: 0, done: false, at: now(), answered: 0, down: 0, downId: '', btns: [], tops: [] };
     let h = hQ;
     const glyph = (key, ok) => (marks.has(key) ? marks.get(key) : marks.set(key, ok ? [tickPts()] : crossPts()).get(key));
@@ -1877,7 +1884,7 @@
         if (answered && !shown) b.globalAlpha *= 0.6;
         b.fillStyle = rgba(shown ? tone(right ? 'lime' : 'coral') : ACC, shown || hot ? 0.13 : 0.04); b.fill(path);
         b.strokeStyle = shown ? tone(right ? 'lime' : 'coral') : hot ? ACC : BORDER; b.lineWidth = 1; b.stroke(path);
-        if (!shown) typed(b, 'ABCD'[k], r[0] + 17, oy + oh / 2 + 4, `700 11px ${MONO}`, DIM, 1, { anchor: 'middle' });
+        if (!shown) typed(b, 'ABCD'[k], r[0] + 17, oy + oh / 2 + 4, `700 11px ${FONT}`, DIM, 1, { anchor: 'middle' });
         rows.forEach((row, j) => typed(b, row, r[0] + OPX, oy + 19 + j * 16, TD, TEXT, (a - 0.2 - k * 0.08) / 0.3));
         b.restore();
         if (shown) glyph(`q${S.i}.${k}`, right).forEach((pts, j) => pen(b, l, this, placed(this, `q${S.i}.${k}.${j}`, pts, r[0] + 11, Math.round(oy + oh / 2 - 5)), strokeAt(since - j * 0.1, 0.2), tone(right ? 'lime' : 'coral'), { key: `q${S.i}.${k}.${j}`, w: 2.6 }));
@@ -1922,8 +1929,8 @@
 
   // ---------------------------------------------------------------- the welcome tour: job tickets and a goal medal
   async function drawTicket(m) {
-    const w = 270, TF = `700 18px ${MONO}`, titles = wrapRows(m.title, w - 36 - (m.n != null ? 34 : 0), TF), off = (titles.length - 1) * 22;
-    const rows = m.text ? wrapRows(m.text, w - 40, `400 12px ${MONO}`) : [], btn = m.action ? 36 : 0, h = 64 + off + rows.length * 17 + btn + 14;
+    const w = 270, TF = `700 18px ${FONT}`, titles = wrapRows(m.title, w - 36 - (m.n != null ? 34 : 0), TF), off = (titles.length - 1) * 22;
+    const rows = m.text ? wrapRows(m.text, w - 40, `400 12px ${FONT}`) : [], btn = m.action ? 36 : 0, h = 64 + off + rows.length * 17 + btn + 14;
     const k = 1.05, btnText = ellipsize(m.label || 'Try it', w - 80, CHIP(k)), realBw = Math.round(textW(btnText, CHIP(k)) + 34);
     let hover = false, down = 0, br = null;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
@@ -1931,8 +1938,8 @@
       for (const sx of [x, x + w]) dot(b, sx, y + 41 + off, 7, DEEP);
       b.fillStyle = DEEP; for (let dx = x + 14; dx < x + w - 14; dx += 8) b.fillRect(dx, y + 41 + off, 4, 1);
       titles.forEach((r, i) => typed(b, r, x + 18, y + 26 + i * 22, TF, TEXT, (age - i * 0.2) / 0.4));
-      if (m.n != null) typed(b, String(m.n).padStart(2, '0'), x + w - 18, y + 26, `700 18px ${MONO}`, MID, 1, { anchor: 'end' });
-      wrapped(b, rows, x + 18, y + 64 + off, 17, `400 12px ${MONO}`, DIM, (age - 0.2) / 0.8);
+      if (m.n != null) typed(b, String(m.n).padStart(2, '0'), x + w - 18, y + 26, `700 18px ${FONT}`, MID, 1, { anchor: 'end' });
+      wrapped(b, rows, x + 18, y + 64 + off, 17, `400 12px ${FONT}`, DIM, (age - 0.2) / 0.8);
       if (m.action) { br = [x + 18, y + h - btn - 10, realBw, 30]; chip(b, br[0], br[1], br[2], br[3], btnText, age - 0.5, { k, color: this.color, hover, down: now() - down < 0.15 }); }
     }, { bar: false, edge: true });
     c.more = () => (br ? [{ rect: br, kind: 'button', part: m.part }] : []);
@@ -1942,7 +1949,7 @@
   async function drawMedal(m) {
     const w = 230, ring = loop(0, 0, 120, 120, { pad: 0, r: 60, over: 0.12 }), star = (() => { const pts = []; for (let i = 0; i <= 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 16 : 36; pts.push([Math.cos(a) * r, Math.sin(a) * r]); } return handPath(pts, 0.6); })();
     let rp = 0, sp = 0;
-    const goal = wrapRows((m.title || 'your goal').toUpperCase(), w - 30, `600 10px ${MONO}`), rows = wrapRows(m.text, w - 40, `600 12px ${MONO}`);
+    const goal = wrapRows((m.title || 'your goal').toUpperCase(), w - 30, `600 11px ${FONT}`), rows = wrapRows(m.text, w - 40, `600 12px ${FONT}`);
     const goff = (goal.length - 1) * 14, h = 250 + goff + Math.max(0, rows.length - 3) * 17;
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       const cx = x + w / 2, cy = y + 86;
@@ -1951,8 +1958,8 @@
       b.fillStyle = DEEP; b.beginPath(); b.moveTo(cx - 34, y + 6); b.lineTo(cx - 8, y + 40); b.lineTo(cx - 20, y + 44); b.closePath(); b.fill(); b.beginPath(); b.moveTo(cx + 34, y + 6); b.lineTo(cx + 8, y + 40); b.lineTo(cx + 20, y + 44); b.closePath(); b.fill();
       this.__r ??= ring.map(([px, py]) => [px + cx - 60, py + cy - 60]); this.__st ??= star.map(([px, py]) => [px + cx, py + cy]);
       pen(b, l, this, this.__r, rp, tone('amber'), { key: 'r' }); pen(b, l, this, this.__st, sp, tone('amber'), { key: 's', w: 3 });
-      goal.forEach((r, i) => typed(b, r, cx, y + 168 + i * 14, `600 10px ${MONO}`, DIM, (age - 0.6) / 0.4, { anchor: 'middle' }));
-      wrapped(b, rows, x + 20, y + 190 + goff, 17, `600 12px ${MONO}`, TEXT, (age - 0.8) / 0.8);
+      goal.forEach((r, i) => typed(b, r, cx, y + 168 + i * 14, `600 11px ${FONT}`, DIM, (age - 0.6) / 0.4, { anchor: 'middle' }));
+      wrapped(b, rows, x + 20, y + 190 + goff, 17, `600 12px ${FONT}`, TEXT, (age - 0.8) / 0.8);
       if (sp >= 1 && !reduced()) { const g = (Math.sin(t * 2) + 1) / 2; dot(l, cx, cy - 46, 2, rgba(tone('amber'), 0.25 * g)); }
     }, { bar: false, edge: true, live: () => sp >= 1 && !reduced() });
     c.color = tone('amber');
@@ -2027,7 +2034,7 @@
   // ---------------------------------------------------------------- speech: the caption at the bottom
   const cap = document.createElement('div');
   cap.setAttribute('role', 'status'); cap.setAttribute('aria-live', 'polite');
-  Object.assign(cap.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', maxWidth: 'min(720px, 80vw)', padding: '8px 16px', font: `500 13px ${MONO}`, color: TEXT, background: GLASS, border: `1px solid ${BORDER}`, boxShadow: '0 4px 12px rgba(0,0,0,.26)', borderRadius: 'var(--roam-radius)', opacity: '0', transition: 'opacity var(--roam-fade)', pointerEvents: 'none', textAlign: 'center', zIndex: '5' });
+  Object.assign(cap.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', maxWidth: 'min(720px, 80vw)', padding: '10px 18px', font: `600 16px/1.35 ${FONT}`, color: TEXT, background: GLASS, border: '0', boxShadow: 'var(--shadow-soft)', borderRadius: 'var(--r)', opacity: '0', transition: `opacity ${motion(0.16)}s`, pointerEvents: 'none', textAlign: 'center', zIndex: '5' });
   const mountCap = () => document.body.appendChild(cap);
   if (document.body) mountCap(); else document.addEventListener('DOMContentLoaded', mountCap);
   const caption = { show(text) { cap.style.bottom = `${(R.safe?.bottom ?? 0) + 18}px`; cap.textContent = text; cap.style.opacity = text ? '1' : '0'; }, hide() { cap.style.opacity = '0'; } };
@@ -2195,7 +2202,7 @@
   // ---------------------------------------------------------------- the reminders card: Today / Later
   // The sidecar's list ({ today, later, seconds, flash, toggle }), shown as a card like the drawn list. It belongs to
   // this overlay (part 'reminders', local): new drawings and stale windows leave it; ×, Esc and Clear all close it.
-  const REM_W = 340, REM_PART = 'reminders', HEADF = `700 16px ${MONO}`;
+  const REM_W = 340, REM_PART = 'reminders', HEADF = `700 16px ${FONT}`;
   const REM = { data: { today: [], later: [] }, known: false, m: null, until: 0, timer: 0, shown: new Map(), ticked: new Map(), rings: new Map(), checks: new Map(), strikes: new Map(), flash: null, flashAt: 0 };
   const remOpen = () => !!REM.m && REM.m.alive && !REM.m.leaving;
   const remWhen = (i) => (i.done ? 'done' : i.overdue ? `late ${i.when}` : i.when || '');

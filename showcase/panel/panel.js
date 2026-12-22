@@ -205,7 +205,16 @@
     bad: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M12 7v6m0 4v.1',
     power: 'M12 2v9M7 5a9 9 0 1010 0',
     update: 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 00-15-3m-1 5a8 8 0 0015 3',
-    stop: 'M5 5h14v14H5z'
+    stop: 'M5 5h14v14H5z',
+    model: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+    appearance: 'M12 21a9 9 0 110-18 9 9 0 010 18zM8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8M9 10h.01M15 10h.01',
+    speaking: 'M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 010 6',
+    listening: 'M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3',
+    shortcuts: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8',
+    general: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4',
+    about: 'M12 21a9 9 0 110-18 9 9 0 010 18zM12 11v6M12 7.5h.01',
+    whatsnew: 'M5 4h14v16H5zM8.5 8h7M8.5 12h7M8.5 16h4',
+    shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4',
   };
   const icon = (name) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -215,7 +224,7 @@
     path.setAttribute('d', paths[name]); svg.append(path);
     return svg;
   };
-  for (const page of ['home', 'memory', 'abilities']) $(`nav-${page}`).prepend(icon(page));
+  for (const b of document.querySelectorAll('.navi')) b.prepend(icon(b.dataset.page));
   $('head-quit').prepend(icon('power'));
   $('head-model').append(icon('down'));
   $('head-accounts').onclick = () => { ui.tabs.model = 'accounts'; show('model', true); };
@@ -321,12 +330,12 @@
   // A Roamie on a canvas of w×h CSS px: the one on screen at half scale (the app's unit, every dot half size), so
   // each size shows its own art (the full face, the small one, the pointer) at its real size next to the others.
   const ZOOM = 0.5, UNIT = 340;
-  function liveRoamie(canvas, w, h, { look = 'classic', y = 0.56, form = 'default' } = {}) {
+  function liveRoamie(canvas, w, h, { look = 'classic', y = 0.56, form = 'default', zoom = ZOOM } = {}) {
     if (!window.Roamie?.ditherKit) return null;
     const dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     const ctx = canvas.getContext('2d');
-    const z = ZOOM, unit = UNIT;
+    const z = zoom, unit = UNIT;
     w /= z; h /= z;
     const env = {
       w, h, dpr, t: 0, unit, transparent: true, spawn: { x: w / 2, y: h * y },
@@ -371,9 +380,8 @@
   }
   requestAnimationFrame(loop);
 
-  // Keep look changes in the avatar so the header doesn't reflow.
-  // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
-  const avatar = liveRoamie($('avatar'), 100, 74, { y: 0.55 });
+  // Her portrait at the top of the side column: the character at full size, in a frame that never changes size.
+  const avatar = liveRoamie($('avatar'), 186, 168, { y: 0.56, zoom: 1.25 });
   const seen = { look: null, update: null, opened: 0 };
   // Announce updates without duplicating the visible update button.
   function quip(text) { $('saying').textContent = text; }
@@ -417,10 +425,16 @@
     const quick = (name, label, id = name, away = true, off = false) =>
       el('button', { type: 'button', 'data-k': id, disabled: off, on: { click: () => act(id, away) } }, icon(name), label);
     const input = el('input', { id: 'question', value: question, autocomplete: 'off', maxLength: 2000, dir: 'auto',
-      placeholder: state.busy ? state.status.text : `Ask ${state.name}…`, 'aria-label': `Ask ${state.name}`,
+      placeholder: state.busy ? state.status.text : 'Ask me anything…', 'aria-label': `Ask ${state.name}`,
       on: { input: (e) => { question = e.target.value; } } });
+    // What she says first, in her bubble: the time of day, or why she can't answer yet.
+    const hour = new Date().getHours();
+    const hello = state.status.state === 'off' ? 'I need an account before I can answer. Sign me in on the Model page.'
+      : state.busy ? 'One moment, I’m working on something.'
+      : `Good ${hour < 5 ? 'evening' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}. What shall we do?`;
     return [
       el('div', { className: 'composer' },
+        el('p', { className: 'say', textContent: hello }),
         el('form', { className: 'ask-box', on: { submit: submitQuestion } }, input,
           state.askKeys && !state.busy ? el('kbd', { textContent: state.askKeys, title: 'Tap anywhere to ask' }) : null,
           el('button', { className: 'px btn primary', type: 'submit', 'data-k': 'send', disabled,
@@ -919,53 +933,60 @@
     const tts = TTS_NAMES[state.tts] ? state.tts : 'fish', T = TTS_NAMES[tts], local = tts === 'voicestudio', hasKey = local || !!state[`${tts}Key`];
     // Gemini can speak with the key the AI already has (the Model page), until the voice gets one of its own.
     const shared = tts === 'gemini' && hasKey && !!state.geminiShared;
-    return [
+    // Two tabs, so neither runs far past the window: how I reply, and the voice I reply in.
+    const tabs = [['replies', 'Replies'], ['voice', 'Voice']], t = pageTab('speaking', tabs);
+    const head = el('div', { className: 'mhead' }, tabRow('Speaking', 'speak-panel', tabs, t, (id) => { ui.tabs.speaking = id; }));
+    const needKey = (which) => { ui.tabs.speaking = 'voice'; ui.key = which; note(`Add a ${TTS_NAMES[which]} key to hear me talk.`); };
+    if (t === 'replies') return [head, tabPanel('speak-panel', t,
       group('Replies', null, null,
         picks('Replies', [['text', 'Text only'], ['voice', 'Voice and text']], state.replies, (x) => {
-          if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note(`Add a ${T} key to hear me talk.`); return; }
+          if (x === 'voice' && !hasKey) { needKey(tts); render(`key-${tts}`); return; }
           act(`replies:${x}`);
-        }, 'replies', { text: 'I answer in writing only.', voice: `I say my answers out loud too, in the voice below${hasKey ? '' : `. Needs a ${T} key`}.` }, state.replies === 'voice' ? 'Read replies aloud and show the text.' : 'Show replies without speaking.'),
+        }, 'replies', { text: 'I answer in writing only.', voice: `I say my answers out loud too, in the voice on the Voice tab${hasKey ? '' : `. Needs a ${T} key`}.` }, state.replies === 'voice' ? 'Read replies aloud and show the text.' : 'Show replies without speaking.'),
         state.replies === 'voice' ? volumeRow() : null),
+      group('On screen', 'How long my replies stay up.', null,
+        toggle('Keep replies up', state.keepReplies ? 'Click a reply or press Esc to hide it.' : 'Replies fade after a short delay.', state.keepReplies, () => act('keepreplies'), 'keepreplies')))];
+    const voice = [
+      tts === 'gemini' && hasKey && state.geminiVoices?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-voice' },
+        el('p', { className: 'sub', textContent: `Voice for ${state.name}` }),
+        el('span', { className: 'px field select' },
+          el('select', { 'aria-label': 'Gemini voice', 'data-k': 'geminivoice', on: { change: (e) => act(`geminivoice:${e.target.value}`) } },
+            state.geminiVoices.map((g) => el('option', { value: g.id, textContent: `${g.id} · ${g.style}`, selected: g.id === state.geminiVoice })))),
+      ) : null,
+      tts === 'gemini' && state.replies === 'voice' && hasKey && state.geminiModels?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-model' },
+        el('p', { className: 'sub', textContent: 'Voice model' }),
+        picks('Voice model', state.geminiModels.map((c) => [c.id, c.name]), state.geminiModel, (x) => act(`geminimodel:${x}`), 'geminimodel',
+          Object.fromEntries(state.geminiModels.map((c) => [c.id, `${GEMINI_WHY_LONG[c.id] ?? ''} ${geminiPrice(c)}`.trim()])), null),
+        el('p', { className: 'why', textContent: GEMINI_WHY[state.geminiModel] ?? '' }),
+      ) : null,
+      tts === 'fish' && state.replies === 'voice' && state.fishModels?.length ? el('div', { className: 'reveal', 'data-anim': 'fish-model' },
+        el('p', { className: 'sub', textContent: 'Voice model' }),
+        picks('Voice model', state.fishModels.map((c) => [c.id, c.name]), state.fishModel, (x) => act(`fishmodel:${x}`), 'fishmodel',
+          Object.fromEntries(state.fishModels.map((c) => [c.id, `${WHY_LONG[c.id] ?? ''} ${price(c)}`.trim()])), null),
+        el('p', { className: `why${state.fishFree ? ' late' : ''}`, textContent: state.fishFree ? "No credit left, so it's on Fish's free tier" : WHY[state.fishModel] ?? '' }),
+        fishLongRows(),
+        fishVoiceRow(),
+      ) : null,
+    ].filter(Boolean);
+    return [head, tabPanel('speak-panel', t,
       group('Voice provider', null, null,
         picks('Voice provider', Object.entries(TTS_NAMES), tts, (x) => {
-          if (x !== 'voicestudio' && !state[`${x}Key`]) { ui.key = x; note(`Add a ${TTS_NAMES[x]} key to hear me talk.`); } // its key field opens with it
+          if (x !== 'voicestudio' && !state[`${x}Key`]) needKey(x); // its key field opens with it
           act(`tts:${x}`);
         }, 'tts', { fish: 'A voice for each look, acted out with feeling. Billed to your Fish Audio account.', gemini: "Google's voices: pick one of 30. Billed to your Google AI Studio account.", voicestudio: 'The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.' },
         { fish: 'Character voices billed by Fish Audio.', gemini: '30 voices billed by Google AI Studio.', voicestudio: 'Free voices on this computer.' }[tts]),
-        local ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
-        local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
-          el('p', { className: 'sub', textContent: 'How much it speaks' }),
-          picks('How much it speaks', [['short', 'Short'], ['medium', 'Medium'], ['full', 'Everything']], state.voice?.studioSpeak ?? 'short', (x) => act(`studiospeak_${x}`), 'studiospeak'),
-          el('p', { className: 'why wrap', textContent: 'The full reply always appears as text.' })) : null,
-        tts === 'gemini' && hasKey && state.geminiVoices?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-voice' },
-          el('p', { className: 'sub', textContent: `Voice for ${state.name}` }),
-          el('span', { className: 'px field select' },
-            el('select', { 'aria-label': 'Gemini voice', 'data-k': 'geminivoice', on: { change: (e) => act(`geminivoice:${e.target.value}`) } },
-              state.geminiVoices.map((g) => el('option', { value: g.id, textContent: `${g.id} · ${g.style}`, selected: g.id === state.geminiVoice })))),
-        ) : null,
-        tts === 'gemini' && state.replies === 'voice' && hasKey && state.geminiModels?.length ? el('div', { className: 'reveal', 'data-anim': 'gemini-model' },
-          el('p', { className: 'sub', textContent: 'Voice model' }),
-          picks('Voice model', state.geminiModels.map((c) => [c.id, c.name]), state.geminiModel, (x) => act(`geminimodel:${x}`), 'geminimodel',
-            Object.fromEntries(state.geminiModels.map((c) => [c.id, `${GEMINI_WHY_LONG[c.id] ?? ''} ${geminiPrice(c)}`.trim()])), null),
-          el('p', { className: 'why', textContent: GEMINI_WHY[state.geminiModel] ?? '' }),
-        ) : null,
-        tts === 'fish' && state.replies === 'voice' && state.fishModels?.length ? el('div', { className: 'reveal', 'data-anim': 'fish-model' },
-          el('p', { className: 'sub', textContent: 'Voice model' }),
-          picks('Voice model', state.fishModels.map((c) => [c.id, c.name]), state.fishModel, (x) => act(`fishmodel:${x}`), 'fishmodel',
-            Object.fromEntries(state.fishModels.map((c) => [c.id, `${WHY_LONG[c.id] ?? ''} ${price(c)}`.trim()])), null),
-          el('p', { className: `why${state.fishFree ? ' late' : ''}`, textContent: state.fishFree ? "No credit left, so it's on Fish's free tier" : WHY[state.fishModel] ?? '' }),
-          fishLongRows(),
-          fishVoiceRow(),
-        ) : null,
         local ? null : el('div', { className: 'setting' },
           el('span', {}, `${T} key`, el('small', { textContent: shared ? 'Shared with the Model page' : hasKey ? `Saved in ${where()}` : 'Needed for spoken replies' })),
           el('span', { className: 'row-btns' },
             link(ui.key === tts ? 'Cancel' : shared ? 'Use another' : hasKey ? 'Change' : 'Add', () => toggleKey(tts), { k: `addkey:${tts}`, aria: hasKey ? `Change the ${T} key` : `Add a ${T} key` }),
             hasKey && !shared && ui.key !== tts ? armed('Remove', 'Confirm', `${tts}key-remove`, `${tts}key_remove`, `Remove the ${T} key`) : null)),
-        local ? null : keyForm(tts, T, (key) => send({ type: `panel_${tts}key`, key }))),
-      group('On screen', 'How long my replies stay up.', null,
-        toggle('Keep replies up', state.keepReplies ? 'Click a reply or press Esc to hide it.' : 'Replies fade after a short delay.', state.keepReplies, () => act('keepreplies'), 'keepreplies')),
-    ];
+        local ? null : keyForm(tts, T, (key) => send({ type: `panel_${tts}key`, key })),
+        local ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
+        local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
+          el('p', { className: 'sub', textContent: 'How much it speaks' }),
+          picks('How much it speaks', [['short', 'Short'], ['medium', 'Medium'], ['full', 'Everything']], state.voice?.studioSpeak ?? 'short', (x) => act(`studiospeak_${x}`), 'studiospeak'),
+          el('p', { className: 'why wrap', textContent: 'The full reply always appears as text.' })) : null),
+      voice.length ? group(tts === 'gemini' ? 'Gemini voice' : 'Fish Audio voice', null, null, voice) : null)];
   }
   // Long replies (#222): past a length, the rest of a reply goes on in a cheaper model, and replies I start myself
   // (reminders, agent reports) can be in it all the way. Offered while there's a model cheaper than the one picked.
@@ -1126,7 +1147,17 @@
   // Apps and services I use through their MCP servers. They're added by asking me (I find the server, ask before
   // connecting, and take any key in the chat input); here they're switched off, signed in to or removed.
   const CONN_STATE = { connected: (x) => `Connected · ${x.toolCount} tool${x.toolCount === 1 ? '' : 's'}`, 'needs-login': () => 'Needs sign-in', 'needs-key': (x) => `Needs a key${x.error ? ` (${x.error.replace(/^needs /, '')})` : ''}`,
-    error: (x) => `Not working: ${x.error ?? 'no answer'}`, off: () => 'Off', connecting: () => 'Connecting…', idle: () => 'Not connected yet' };
+    error: (x) => connProblem(x), off: () => 'Off', connecting: () => 'Connecting…', idle: () => 'Not connected yet' };
+  // A connection that failed: what went wrong in plain words and what to do about it. The raw error is in the tooltip.
+  function connProblem(x) {
+    const raw = String(x.error ?? 'no answer'), cmd = x.remote ? '' : String(x.where ?? '').trim().split(/\s+/)[0];
+    if (/ENOENT/.test(raw) && cmd) {
+      const need = /^(npx|npm|node)$/.test(cmd) ? 'Node.js' : /^(uvx|uv)$/.test(cmd) ? 'uv' : `“${cmd}”`;
+      return `Not working: it needs ${need}, which I can't find on this computer. Install ${need}, then switch this off and on.`;
+    }
+    if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|network/i.test(raw)) return "Not working: I couldn't reach it. Check your internet, then switch this off and on.";
+    return `Not working: ${raw.replace(/[.\s]+$/, '')}. Switch this off and on to try again.`;
+  }
   function connectionsTab() {
     const list = state.connections ?? [];
     const { box, nav } = paged('connections', list, (x) => {
@@ -1136,7 +1167,7 @@
       return el('li', { className: 'acct conn' },
         el('div', { className: 'setting' },
           el('span', { id: `lbl-mcp-${x.name}` }, el('span', { className: 'acct-name' }, x.name, x.state === 'connected' ? el('span', { className: 'led on', role: 'img', 'aria-label': 'Connected', 'data-tip': 'Connected' }) : null),
-            el('small', { className: bad ? 'late' : '', textContent: (CONN_STATE[x.state] ?? CONN_STATE.idle)(x), title: x.where })),
+            el('small', { className: bad ? 'late' : '', textContent: (CONN_STATE[x.state] ?? CONN_STATE.idle)(x), title: x.state === 'error' && x.error ? `${x.error} · ${x.where}` : x.where })),
           el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': String(!!x.enabled), 'aria-labelledby': `lbl-mcp-${x.name}`, 'data-k': `mcp:sw:${x.name}`,
             on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } })),
         el('div', { className: 'conn-acts' },
@@ -1160,40 +1191,49 @@
       foot: foot(btn('Connect an app', () => act('askconnect', true), { k: 'askconnect' }), nav),
     };
   }
-  // What I may do, and when I start.
+  // What I may do, and when I start: a tab each for the app, what I'm allowed, Fast hands and sync, so no tab runs past
+  // the window.
   function generalPage() {
-    return [
-      group('App preferences', null, null,
+    const f = state.fast;
+    const tabs = [['app', 'App'], ['perms', 'Permissions'], f ? ['fast', 'Fast hands'] : null, state.sync ? ['sync', 'Sync'] : null].filter(Boolean), t = pageTab('general', tabs);
+    const head = el('div', { className: 'mhead' }, tabRow('General', 'general-panel', tabs, t, (id) => { ui.tabs.general = id; }));
+    const app = () => [
+      group(null, null, null,
         toggle('Sound effects', null, state.sound, () => act('sound'), 'sound'),
         state.login ? toggle('Open at login', null, state.login.on, () => act('login'), 'login') : null,
-        state.notch != null ? group('Where I appear', null, null,
-          picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
-            { off: 'I follow your cursor.', spread: 'I expand sideways from the notch.', drop: state.notchReal ? 'I drop down from the notch.' : 'I appear at the top of the screen.' })) : null,
-        state.gameMode != null ? toggle('Game mode', 'I move to the edge in fullscreen games.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
-      ),
-      group('Permissions', null, null,
-        toggle('Allow file edits and commands', null, state.actions, () => act('actions'), 'actions'),
-        state.actions ? toggle('Skip Allow prompts', 'Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
-        state.recentActivity != null ? toggle('Recent activity', 'Show history on Home until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
-        state.learnSkills != null ? toggle('Learn skills', 'Save steps from successful long tasks.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
-      ),
-      // Fast hands (the sidecar's fasthands.mjs): off by default. Each switch says what leaves this computer.
-      state.fast ? group('Fast hands', 'Quicker clicks in apps, with TypeSafe’s Jev.', null,
-        toggle('Fast hands', state.fast.on && !state.fast.key ? 'Add a TypeSafe key below to use it.' : !state.actions && state.fast.on ? 'Needs “Allow file edits and commands”.'
-          : 'Sends the names of on-screen controls in the app being used (buttons, links, list items, tab titles) and the step being done to TypeSafe.', state.fast.on, () => act('fasthands'), 'fasthands'),
-        state.fast.on ? toggle('Let Jev see the screen', 'When Jev can’t place a step from the names, sends TypeSafe a picture of that window’s area of the screen, which can include anything on top of it.', state.fast.sight, () => act('fastsight'), 'fastsight') : null,
-        el('div', { className: 'setting' },
-          el('span', {}, 'TypeSafe key', el('small', { textContent: state.fast.key ? 'Saved. Sent only to api.typesafe.ai.' : 'Needed for Fast hands. Sent only to api.typesafe.ai.' })),
-          el('span', { className: 'row-btns' },
-            link(ui.key === 'typesafe' ? 'Cancel' : state.fast.key ? 'Change' : 'Add', () => toggleKey('typesafe'), { k: 'addkey:typesafe', aria: state.fast.key ? 'Change the TypeSafe key' : 'Add a TypeSafe key' }),
-            state.fast.key && ui.key !== 'typesafe' ? armed('Remove', 'Confirm', 'typesafekey-remove', 'typesafekey_remove', 'Remove the TypeSafe key') : null)),
-        keyForm('typesafe', 'TypeSafe', (key) => send({ type: 'panel_typesafekey', key }))) : null,
-      state.sync ? group('Memory sync', null, null,
-        el('div', { className: 'setting' },
-          el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory across devices.' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
-          state.sync.dir ? [state.sync.paused ? link('Sync anyway', () => act('syncallow'), { k: 'syncallow', danger: true, aria: 'Sync anyway, removing those items on every computer' }) : null,
-            link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' }))) : null,
+        state.gameMode != null ? toggle('Game mode', 'I move to the edge in fullscreen games.', state.gameMode, () => act('gamemode'), 'gamemode') : null),
+      state.notch != null ? group('Where I appear', null, null,
+        picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
+          { off: 'I follow your cursor.', spread: 'I expand sideways from the notch.', drop: state.notchReal ? 'I drop down from the notch.' : 'I appear at the top of the screen.' })) : null,
     ];
+    const perms = () => [group(null, null, null,
+      toggle('Allow file edits and commands', null, state.actions, () => act('actions'), 'actions'),
+      state.actions ? toggle('Skip Allow prompts', 'Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+      state.recentActivity != null ? toggle('Recent activity', 'Show history on Home until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
+      state.learnSkills != null ? toggle('Learn skills', 'Save steps from successful long tasks.', state.learnSkills, () => act('learnskills'), 'learnskills') : null)];
+    // Fast hands (the sidecar's fasthands.mjs): off by default. What leaves this computer is said first, in its own card.
+    const fast = () => [
+      el('div', { className: 'callout', role: 'note', id: 'fast-leaves' }, icon('shield'), el('div', {},
+        el('b', { textContent: 'What leaves this computer' }),
+        el('p', { textContent: `${f.on ? '' : 'Nothing while Fast hands is off. Switched on: '}The names of on-screen controls in the app being used (buttons, links, list items, tab titles) and the step being done go to TypeSafe.` }),
+        f.on && f.sight ? el('p', { textContent: 'With “Let Jev see the screen” on, a picture of the window’s area of the screen goes too when the names are not enough.' }) : null)),
+      group(null, null, null,
+        toggle('Fast hands', f.on && !f.key ? 'Add a TypeSafe key below to use it.' : !state.actions && f.on ? 'Needs “Allow file edits and commands” on the Permissions tab.'
+          : 'Quicker clicks in apps, with TypeSafe’s Jev.', f.on, () => act('fasthands'), 'fasthands'),
+        f.on ? toggle('Let Jev see the screen', 'When Jev can’t place a step from the names, sends TypeSafe a picture of that window’s area of the screen, which can include anything on top of it.', f.sight, () => act('fastsight'), 'fastsight') : null,
+        el('div', { className: 'setting' },
+          el('span', {}, 'TypeSafe key', el('small', { textContent: f.key ? 'Saved. Sent only to api.typesafe.ai.' : 'Needed for Fast hands. Sent only to api.typesafe.ai.' })),
+          el('span', { className: 'row-btns' },
+            link(ui.key === 'typesafe' ? 'Cancel' : f.key ? 'Change' : 'Add', () => toggleKey('typesafe'), { k: 'addkey:typesafe', aria: f.key ? 'Change the TypeSafe key' : 'Add a TypeSafe key' }),
+            f.key && ui.key !== 'typesafe' ? armed('Remove', 'Confirm', 'typesafekey-remove', 'typesafekey_remove', 'Remove the TypeSafe key') : null)),
+        keyForm('typesafe', 'TypeSafe', (key) => send({ type: 'panel_typesafekey', key }))),
+    ];
+    const sync = () => [group(null, null, null,
+      el('div', { className: 'setting' },
+        el('span', {}, 'Sync memory', el('small', { className: state.sync.dir && state.sync.error ? 'late' : '', title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory across devices.' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
+        state.sync.dir ? el('span', { className: 'row-btns' }, state.sync.paused ? link('Sync anyway', () => act('syncallow'), { k: 'syncallow', danger: true, aria: 'Sync anyway, removing those items on every computer' }) : null,
+          link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })) : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })))];
+    return [head, tabPanel('general-panel', t, ...(t === 'perms' ? perms() : t === 'fast' ? fast() : t === 'sync' ? sync() : app()).filter(Boolean))];
   }
   // Who made Roamies: Ken, live (he's drawn like the looks but isn't one), and where to find him.
   const KEN = [
@@ -1237,9 +1277,16 @@
   // ---------------------------------------------------------------- What's new
   // One change per row, from whatsnew.json (written with each commit): this update's first, lit, then the rest.
   // This update: everything since the version they updated from (whatsNewFrom), else this version's own.
-  let news = null;
-  fetch('whatsnew.json').then((r) => r.json()).then((d) => { news = Array.isArray(d?.updates) ? d.updates : []; })
-    .catch(() => { news = []; }).finally(() => { if (state && tab === 'whatsnew') render(); });
+  // news: null while it loads, and when it couldn't be read (newsFailed), which the page says with a way to retry.
+  let news = null, newsFailed = false;
+  const RELEASES = 'https://github.com/Aken20/emma-desktop/releases';
+  function loadNews() {
+    news = null; newsFailed = false;
+    if (state && tab === 'whatsnew') render();
+    fetch('whatsnew.json').then((r) => r.json()).then((d) => { news = Array.isArray(d?.updates) ? d.updates : []; })
+      .catch(() => { newsFailed = true; }).finally(() => { if (state && tab === 'whatsnew') render(newsFailed ? 'news-retry' : undefined); });
+  }
+  loadNews();
   const KIND = { new: 'New', improved: 'Improved', fixed: 'Fixed', removed: 'Removed' };
   const later = (a, b) => {
     const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
@@ -1247,7 +1294,12 @@
     return false;
   };
   function whatsNewPage() {
-    if (!news) return [];
+    if (!news) return [newsFailed ? el('div', { className: 'group problem', role: 'alert' },
+      el('p', { textContent: "I couldn't load the list of changes." }),
+      el('div', { className: 'links' },
+        btn('Try again', loadNews, { k: 'news-retry' }),
+        link('Read them on GitHub', () => send({ type: 'open_link', url: RELEASES }), { k: 'news-web', aria: "Open Emma's releases on GitHub" })))
+      : el('p', { className: 'empty', role: 'status', textContent: 'Loading the list of changes…' })];
     const from = state.whatsNewFrom, now = state.version;
     const fresh = (u) => u.version == null || (from ? later(u.version, from) && !later(u.version, now) : u.version === now);
     const all = news.flatMap((u) => (u.items ?? []).map((it) => ({ ...it, version: u.version, date: u.date, fresh: fresh(u) })));
@@ -1328,7 +1380,27 @@
       clearTimeout(render.t); render.t = setTimeout(() => pane.classList.remove('enter'), 600);
     }
     if (keep && !typing) pane.querySelector(`[data-k="${CSS.escape(keep)}"], #${CSS.escape(keep)}`)?.focus({ preventScroll: !focusKey });
+    cue();
   }
+  // More on a page than fits the window: the edge with more beyond it fades, and an arrow at the page's foot scrolls
+  // on, so a page never just stops mid-row.
+  const moreB = el('button', { type: 'button', id: 'scroll-more', hidden: true, 'aria-label': 'Scroll down for more', on: { click: () => {
+    const pane = $(`pane-${tab}`), n = pane.querySelector('.page-body') ?? pane;
+    n.scrollBy({ top: Math.round(n.clientHeight * 0.8), behavior: REDUCED.matches ? 'auto' : 'smooth' });
+  } } }, icon('down'), 'More');
+  document.querySelector('.body').append(moreB);
+  function cue() {
+    const pane = $(`pane-${tab}`);
+    let more = false;
+    for (const n of [pane, pane.querySelector('.page-body'), tab === 'home' ? $('activity') : null]) {
+      if (!n) continue;
+      const over = n.scrollHeight - n.clientHeight > 8, below = over && n.scrollTop + n.clientHeight < n.scrollHeight - 8;
+      n.classList.toggle('more-below', below); n.classList.toggle('more-above', over && n.scrollTop > 8);
+      if (below && n.id !== 'activity') more = true;
+    }
+    moreB.hidden = !more;
+  }
+  document.addEventListener('scroll', () => state && cue(), true);
   document.addEventListener('focusout', (e) => { if (deferred && e.target.tagName === 'INPUT') setTimeout(() => deferred && render(), 0); });
   // The window changes size with the screen it opens on: as many rows as fit there.
   let resizeTimer = 0;
@@ -1347,7 +1419,7 @@
     const n = $('note');
     n.replaceChildren(el('span', { textContent: text, title: text }), ...(copy ? [link('Copy details', copyProblem, { k: 'note-copy' })] : []));
     n.append(el('button', { type: 'button', className: 'link', 'aria-label': 'Dismiss message', on: { click: () => { n.hidden = true; } } }, icon('close')));
-    n.removeAttribute('title'); n.className = `note${bad ? ' bad' : ''}`; n.hidden = false;
+    n.removeAttribute('title'); n.classList.toggle('bad', !!bad); n.hidden = false;
     clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, copy ? 20000 : bad ? 9000 : 5000);
   }
 
@@ -1366,6 +1438,7 @@
       if (t === name) navi(t).setAttribute('aria-current', 'page'); else navi(t).removeAttribute('aria-current');
       $(`pane-${t}`).hidden = t !== name;
     }
+    $('page-title').textContent = navi(name).querySelector('.navi-t').textContent;
     if (changed) $('pane-' + name).scrollTop = 0;
     render(null, changed);
     const t = navi(name);
@@ -1430,8 +1503,8 @@
   const body = $('frame');
   body.addEventListener('animationend', (e) => {
     if (e.target !== body) return;
-    if (e.animationName === 'crt-on' && body.classList.contains('opening')) body.classList.remove('opening');
-    else if (e.animationName === 'crt-off' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
+    if (e.animationName.startsWith('panel-on') && body.classList.contains('opening')) body.classList.remove('opening');
+    else if (e.animationName === 'panel-off' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
   });
   window.__panelOpen = (fromBottom = false) => {
     body.classList.remove('shut', 'shutting', 'opening');

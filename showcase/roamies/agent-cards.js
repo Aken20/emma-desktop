@@ -5,7 +5,7 @@
   const R = window.Roamie;
   const { clamp } = R;
   const G = R.glass;
-  const BODY = `400 13px ${G.MONO}`, NOW = `500 13px ${G.MONO}`, SMALL = `400 11px ${G.MONO}`, HEAD = `500 10px ${G.MONO}`;
+  const BODY = `500 14px ${G.FONT}`, NOW = `700 14px ${G.FONT}`, SMALL = `400 13px ${G.BODY}`, HEAD = `600 13px ${G.BODY}`;
   const now = () => performance.now() / 1000;
 
   // ---------- a card beside the Sidekick: placed and sprung beside it, opening from its top-left corner ----------

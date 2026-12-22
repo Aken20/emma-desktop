@@ -54,5 +54,7 @@ assert.equal(label({ outcome: 'x', files: [], place: { kind: 'file', name: 'a.pd
 assert.equal(label({ outcome: 'x', files: [{ name: 'a.md' }], place: { kind: 'url', name: 'example.com' } }), 'Open page', 'the place wins');
 assert.equal(label({ outcome: 'Found it.', files: [], place: null }), null, 'an answer with nowhere to go: no button');
 assert.equal(label(null), null);
-assert.ok(/\.ahs-out, \.ahs-need \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis/.test(homeSrc), 'the outcome stays on one line');
+// What an agent did, and what it needs from you, are read in full: they wrap, and are never cut to one line.
+const outcomeRule = /\.ahs-out, \.ahs-need \{([^}]*)\}/.exec(homeSrc)?.[1] ?? '';
+assert.ok(/overflow-wrap: anywhere/.test(outcomeRule) && !/nowrap|ellipsis/.test(outcomeRule), 'the outcome wraps instead of being cut');
 console.log('agenthome tests: passed');

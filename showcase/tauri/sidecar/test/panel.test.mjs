@@ -129,6 +129,7 @@ assert.equal($('#tab-connections').getAttribute('aria-selected'), 'true');
 
 // Model pricing belongs in the accessible tooltip, not a second inline description.
 $('#nav-speaking').click();
+$('#tab-voice').click();
 for (const [tts, key] of [['fish', 'fishmodel'], ['gemini', 'geminimodel']]) {
   refresh({ tts, geminiKey: true });
   const model = $(`[data-anim="${tts}-model"]`);
@@ -160,9 +161,14 @@ assert.equal($('#now').textContent, '↓ 100%');
 assert.equal($('#head-update').textContent, 'Updating…');
 assert.equal($('#head-model svg'), modelArrow);
 assert.equal($('#title').textContent, 'Emma');
-assert.match(panelCss, /#status-text, #model-name, #head-update span \{[^}]*white-space: nowrap/);
+// The model's name and the update button keep to one line in the head; the status wraps on her picture instead of being cut.
+assert.match(panelCss, /#model-name, #head-update span \{[^}]*white-space: nowrap/);
+assert.match(panelCss, /#status-text \{[^}]*overflow-wrap: anywhere/);
+assert.equal($('#now').closest('.portrait') !== null, true, 'the status sits on the portrait');
 assert.match(panelCss, /\.arm \{[^}]*align-items: center/);
 assert.match(panelCss, /#note \{[^}]*position: absolute/);
+// The note lies over the page's own column, so it can never cover Quit in the side column.
+assert.ok($('#note').closest('.main') && !$('#head-quit').closest('.main'));
 deliver({ kind: 'note', text: 'Sign-in failed.', copy: true });
 assert.equal($('#note').hidden, false);
 $('#note [aria-label="Dismiss message"]').click();
@@ -242,8 +248,13 @@ console.log('panel: typed submission, drafts, navigation and live updates passed
   refresh({ fast: null });
   assert.equal(row('fasthands'), null, 'no hands helper: nothing to switch on');
   refresh({ fast: { on: false, sight: false, key: false } });
+  assert.equal(row('fasthands'), null, 'Fast hands has its own tab');
+  $('#tab-fast').click();
   assert.equal(row('fasthands').getAttribute('aria-checked'), 'false');
-  assert.match(hint('fasthands'), /names of on-screen controls.*list items.*tab titles.*step.*TypeSafe/);
+  // What leaves this computer is said first, in its own card above the switches.
+  const leaves = () => $('#fast-leaves').textContent;
+  assert.match(leaves(), /What leaves this computer.*Nothing while Fast hands is off.*names of on-screen controls.*list items.*tab titles.*step.*TypeSafe/);
+  assert.ok($('#fast-leaves').compareDocumentPosition(row('fasthands')) & 4, 'the callout comes before the switch');
   assert.equal(row('fastsight'), null, 'the picture switch waits for Fast hands');
   assert.match($('#pane-general').textContent, /TypeSafe key.*Needed for Fast hands/);
   assert.equal(row('addkey:typesafe').textContent, 'Add');
@@ -251,6 +262,10 @@ console.log('panel: typed submission, drafts, navigation and live updates passed
   refresh({ fast: { on: true, sight: false, key: true } });
   assert.equal(row('fasthands').getAttribute('aria-checked'), 'true');
   assert.equal(row('fastsight').getAttribute('aria-checked'), 'false');
+  assert.doesNotMatch(leaves(), /Nothing while|picture/);
+  refresh({ fast: { on: true, sight: true, key: true } });
+  assert.match(leaves(), /picture of the window/);
+  refresh({ fast: { on: true, sight: false, key: true } });
   assert.match(hint('fastsight'), /can’t place a step from the names.*TypeSafe.*picture of that window’s area of the screen.*anything on top of it/);
   assert.equal(row('addkey:typesafe').textContent, 'Change');
   assert.ok(row('typesafekey-remove'));

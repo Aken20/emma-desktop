@@ -1,7 +1,7 @@
 // Type to ask: a slim text field beside the cursor, opened by a tap of the typing shortcut, the Ask button, the tray
 // or `roamies --ask`. It rides with the cursor like the listening pill does (voice/wave.swift), so it's always where
 // you're looking and never in the way, and it's a real textarea: caret, selection, paste and IME just work.
-// The research card's look (agent-panel.js): the rounded frame, dark glass, Martian Mono.
+// The research card's look (agent-panel.js): a cream pill, plum ink, her own hand.
 // Click away and it closes; anything typed comes back, selected, the next time it opens (Esc or sending drops it).
 // The overlay is click-through, so the host asks Roamie.askBarHit(x, y) whether the cursor is over it.
 // API: Roamie.askBar.open({ placeholder, value, label, cursor, onKey, onPress, onLeft }) .ptr(x, y) .focus() .close() .value .isOpen
@@ -19,28 +19,27 @@
   };
   if (typeof document === 'undefined') return;
 
-  const LINE = 18, LINES = 5;
+  const LINE = 22, LINES = 5;
   const css = `
-.ab { --ink: var(--roam-ink); --ink-2: #b4d8d1; --ink-3: var(--roam-muted); --accent: var(--roam-mint); --line-hi: var(--roam-edge); --s: 2px;
-  border: 1px solid var(--roam-edge); border-radius: var(--roam-radius); box-shadow: 0 5px 16px rgba(0,0,0,.24);
-  position: fixed; left: 0; top: 0; z-index: 6; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 1px;
-  background: var(--roam-panel); color: var(--roam-ink); cursor: text; will-change: transform;
+.ab { border: 2px solid transparent; border-radius: var(--r); box-shadow: var(--shadow);
+  position: fixed; left: 0; top: 0; z-index: 6; width: 340px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 0;
+  background: var(--cream); color: var(--ink); cursor: text; will-change: transform;
   opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .14s cubic-bezier(.2, .8, .2, 1), visibility 0s .14s; }
 .ab.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .14s cubic-bezier(.2, .8, .2, 1); }
-.ab-in { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; background: transparent; color: var(--ink); border-radius: calc(var(--roam-radius) - 1px); }
-.ab:focus-within { border-color: var(--accent); }
-.ab-mark { border-radius: 50%; flex: none; width: 6px; height: 6px; margin-top: 6px; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
-.ab-in .ab-text { display: block; flex: 1; min-width: 0; height: 18px; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0;
+.ab-in { display: flex; align-items: flex-start; gap: 10px; padding: 9px 16px; background: transparent; color: var(--ink); border-radius: calc(var(--r) - 1px); }
+.ab:focus-within { border-color: var(--gold); }
+.ab-mark { border-radius: 50%; flex: none; width: 8px; height: 8px; margin-top: 7px; background: var(--gold); }
+.ab-in .ab-text { display: block; flex: 1; min-width: 0; height: 22px; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0;
   resize: none; overflow-x: hidden; overflow-y: hidden; overflow-wrap: anywhere; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: var(--line-hi) transparent; appearance: none; -webkit-appearance: none;
-  background-color: transparent; color: var(--ink); caret-color: var(--accent);
-  font: 500 13.5px/18px var(--roam-mono); cursor: text; }
+  scrollbar-width: thin; scrollbar-color: var(--ink-edge) transparent; appearance: none; -webkit-appearance: none;
+  background-color: transparent; color: var(--ink); caret-color: var(--ink);
+  font: 500 16px/22px var(--head); cursor: text; }
 /* Focus shows as the caret. The see-through outline is the ring forced-colours modes draw instead. */
 .ab-in .ab-text:focus-visible { outline: 2px solid transparent; outline-offset: 0; }
-.ab-in .ab-text::placeholder { color: var(--ink-3); opacity: 1; }
-/* 12.5px, as in the capsule: at 13.5px the dots under a final ي fall outside the 18px line and are cut off. */
-.ab-in .ab-text:dir(rtl) { font-size: 12.5px; font-family: "Roamies Arabic RTL", var(--roam-mono); }
-.ab-in .ab-text::selection { background: #1f5f58; color: #e8fffa; }
+.ab-in .ab-text::placeholder { color: var(--ink-muted); opacity: 1; }
+/* A step smaller than the Latin: the dots under a final ي must stay inside the 22px line. */
+.ab-in .ab-text:dir(rtl) { font-size: 15px; font-family: "Roamies Arabic RTL", var(--head); }
+.ab-in .ab-text::selection { background: var(--ink); color: var(--cream); }
 @media (prefers-reduced-motion: reduce) { .ab, .ab.on { transition: none; } }
 @media (forced-colors: active) { .ab { clip-path: none; padding: 0; border: 2px solid CanvasText; } .ab-in { clip-path: none; } .ab-mark { background: CanvasText; box-shadow: none; } }
 `;

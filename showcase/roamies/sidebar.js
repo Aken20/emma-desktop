@@ -12,9 +12,10 @@
   el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, {
     position: 'fixed', top: '0', right: '0', bottom: '0', width: `${W_PANEL}px`, pointerEvents: 'none',
-    background: 'var(--roam-panel)', color: 'var(--roam-ink)', boxSizing: 'border-box',
-    border: '1px solid var(--roam-edge)', borderRadius: 'var(--roam-radius)', maxWidth: '100vw',
-    opacity: '0', transition: 'opacity var(--roam-fade) ease',
+    // Her corner of the screen in a game: the plum of her room, with the cream cards and bubbles on it.
+    background: 'var(--bg)', color: 'var(--text)', boxSizing: 'border-box',
+    border: '1px solid var(--line)', borderRadius: 'var(--r) 0 0 var(--r)', maxWidth: '100vw',
+    opacity: '0', transition: `opacity ${window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 160}ms ease`,
   });
   // First in the page, so the Roamie and the cards (drawn after it) are on top of it.
   const mount = () => document.body?.prepend(el);

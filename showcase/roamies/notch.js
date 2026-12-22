@@ -16,8 +16,8 @@
 //      .tool(label) .text(chunk) .done({ speech, rate }) .fail(message) .say(text) .prompt(question, choices, onChoose)
 //      .hello(words) .close() .rect()
 (() => {
-  const R = window.Roamie;
-  if (typeof document === 'undefined' || !R) return;
+  const R = window.Roamie, C = window.EmmaTheme?.color;
+  if (typeof document === 'undefined' || !R || !C) return;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
   // ---------- look ----------
@@ -25,12 +25,13 @@
   // Fillet where the capsule meets the top edge, flowing into the screen like the notch's own corners.
   const FILLET = 9;
   // Compact: the notch plus a wing either side for the globe and the status. Open: wide enough to read.
-  const WING = 88, OPEN_W = 440, MAX_BODY = 7 * 20;
+  const WING = 88, OPEN_W = 440, MAX_BODY = 7 * 22;
   // Drop: the pill's height, and how far below the notch it floats.
   // GAP is past the goo's reach, so the neck always breaks once the pill has settled.
   const DROP_ROW = 40, GAP = 15;
-  // The widest the status gets before it ends in …: a long tool line used to stretch the pill to ~600px.
-  const STATUS_MAX = 168;
+  // The widest the status gets: room for "Searching the web" and the like in full; only a very long tool line is
+  // cut, so it can't stretch the pill across the screen.
+  const STATUS_MAX = 260;
   // Rating and thanks icons (drawn as CSS masks in the text's colour).
   const UP = '<path d="M5 7.2V13H3.2a.7.7 0 0 1-.7-.7V7.9a.7.7 0 0 1 .7-.7H5Zm0 0 2.6-4.4c.8 0 1.5.7 1.4 1.5L8.7 6.6h3.6c.9 0 1.5.8 1.3 1.6l-1 4a1.2 1.2 0 0 1-1.2.9H5"/>';
   const DOWN = '<path d="M11 8.8V3h1.8c.4 0 .7.3.7.7v4.4c0 .4-.3.7-.7.7H11Zm0 0-2.6 4.4c-.8 0-1.5-.7-1.4-1.5l.3-2.3H3.7c-.9 0-1.5-.8-1.3-1.6l1-4A1.2 1.2 0 0 1 4.6 3H11"/>';
@@ -38,15 +39,19 @@
   const ICON = (d) => encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`);
 
   const css = `
-.nc { --ink: var(--roam-ink); --ink-2: var(--roam-muted); --ink-3: var(--roam-muted); --accent: var(--roam-mint);
+/* The capsule's own colours. Notch style: it is the notch grown, so it stays black, with cream words and gold marks.
+   Drop style (every screen without a notch): a cream pill with plum ink, like her bubbles. (--r here is the shape's
+   animated corner, so the theme's card corner is read as --r-card.) */
+.nc { --nc-bg: #000; --nc-ink: var(--text); --nc-dim: var(--muted); --nc-acc: var(--accent); --nc-on: var(--on-accent); --nc-bad: var(--warn);
+  --nc-line: rgba(255, 243, 230, .16);
   --w: 180px; --h: 32px; --r: 0px; --f: ${FILLET}px;
-  --y: 0px; --gl: .4; --gr: .4; --glow-a: #6fd6ff; --glow-b: #2a6bff;
+  --y: 0px; --gl: .4; --gr: .4; --glow-a: ${C.accent}; --glow-b: ${C.plum};
   position: fixed; top: var(--y); left: 50%; z-index: 9; box-sizing: border-box; width: var(--w); height: var(--h);
   transform-origin: 50% 0;
   /* Centred by its left edge (the host sets it from var(--w)), never a percentage translate: WebKit freezes those at
      the size an animation started at, so it came out off-centre. Squash and hover scale are set by the frame loop for
-     the same reason (no animation handed to the GPU). */ background: #000; color: var(--ink); border-radius: 0 0 var(--r) var(--r);
-  font: 400 13px/20px "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace;
+     the same reason (no animation handed to the GPU). */ background: var(--nc-bg); color: var(--nc-ink); border-radius: 0 0 var(--r) var(--r);
+  font: 500 15px/22px var(--head);
   pointer-events: none; visibility: hidden; contain: layout style;
   transition: --w .46s cubic-bezier(.22, 1, .36, 1), --h .4s cubic-bezier(.22, 1, .36, 1), --r .4s cubic-bezier(.22, 1, .36, 1),
     top .6s cubic-bezier(.3, 1.35, .5, 1), box-shadow .35s ease, --glow-a .6s ease, --glow-b .6s ease; }
@@ -62,31 +67,33 @@
   top .42s cubic-bezier(.6, 0, .8, .35) .08s; }
 /* Drop: a floating pill, no fillets (the neck joins it to the notch instead), a shadow to lift it off the page. */
 .nc.drop::before, .nc.drop::after { display: none; }
-.nc.drop { border-radius: var(--r); }
-.nc.drop.compact, .nc.drop.full { box-shadow: 0 12px 32px rgba(0, 0, 0, .34), 0 2px 6px rgba(0, 0, 0, .3), 0 0 0 1px rgba(120, 190, 255, .07); }
+.nc.drop { --nc-bg: var(--cream); --nc-ink: var(--ink); --nc-dim: var(--ink-muted); --nc-acc: var(--gold); --nc-on: var(--cream); --nc-bad: var(--bad);
+  --nc-line: var(--ink-line); border-radius: var(--r); }
+.nc.drop.compact, .nc.drop.full { box-shadow: var(--shadow); }
 .nc.drop.hot { cursor: pointer; }
 .nc.drop.full.hot { cursor: default; }
-/* Drop: the name on the left glow, the globe in the middle like a camera lens, the status on the right glow. */
-.nc.drop .nc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; padding: 0 20px; }
-.nc.drop .nc-mark { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.nc.drop .nc-status { justify-self: end; max-width: 100%; color: var(--ink); }
+/* Drop: her face first, then her name, then what she is doing at the far end. */
+.nc.drop .nc-row { gap: 10px; padding: 0 16px 0 6px; }
+.nc.drop .nc-globe { order: -1; }
+.nc.drop .nc-status { margin-inline-start: auto; }
 /* The pill never changes shape: the reply and Allow prompts open in their own card. Closed, the card is the pill's
    size, tucked under it; it slides down out of the pill as it widens and grows, and goes back up the same way. The
    text keeps its final width, so it doesn't re-wrap while the card grows. */
 .nc.drop .nc-body { --cw: var(--w); top: 0; left: calc(50% - var(--cw) / 2); right: auto; width: var(--cw);
   height: var(--row); overflow: hidden; box-sizing: border-box; opacity: 0;
-  background: #000; border-radius: 20px; pointer-events: none;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, .34), 0 2px 6px rgba(0, 0, 0, .3), 0 0 0 1px rgba(120, 190, 255, .07), inset 0 1px 0 rgba(255, 255, 255, .06);
+  background: var(--nc-bg); border-radius: var(--r-card); pointer-events: none;
+  box-shadow: var(--shadow);
   transition: opacity .12s ease .2s, --cw .32s cubic-bezier(.4, 0, .2, 1), height .3s cubic-bezier(.4, 0, .2, 1), top .32s cubic-bezier(.4, 0, .2, 1); }
 .nc.drop.full .nc-body { --cw: var(--bw, 440px); top: calc(var(--row) + 8px); height: var(--bh, auto); opacity: 1; pointer-events: auto;
   transition: opacity .1s ease, --cw .44s cubic-bezier(.22, 1, .36, 1), height .4s cubic-bezier(.22, 1, .36, 1), top .52s cubic-bezier(.3, 1.25, .5, 1); }
 @property --cw { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.nc.drop .nc-content { padding-block: 15px; }
+.nc.drop .nc-content { padding-block: 13px; }
 /* The pill (its black, glow and contents) stays above the card while it slides out from under it. */
 .nc.drop .nc-skin, .nc.drop .nc-row { z-index: 1; }
-.nc.drop .nc-skin { background: #000; }
-.nc.drop .nc-globe { width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle, #0b1626 0, #000 72%);
-  box-shadow: 0 0 0 2px #070a12, 0 0 0 3.5px rgba(255, 255, 255, .08), inset 0 0 6px #000; }
+.nc.drop .nc-skin { background: var(--nc-bg); }
+.nc.drop .nc-glow, .nc.drop .nc-skin::after { display: none; }
+.nc.drop .nc-globe { width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, var(--glow), var(--surface) 78%);
+  box-shadow: 0 0 0 1.5px var(--cream), 0 0 0 3px var(--scrim); }
 
 /* The concave corners either side, so the capsule flows out of the top edge instead of sitting under it. */
 .nc::before, .nc::after { content: ""; position: absolute; top: 0; width: var(--f); height: var(--f); pointer-events: none; }
@@ -125,14 +132,13 @@
 .nc:not(.drop) .nc-glow.r { right: calc(var(--f) - var(--row) * 1.5); }
 /* Each state has its colour: listening cyan, thinking indigo, responding blue, waiting for an OK a calm teal,
    trouble coral (the panel's and the cursor's error colour). The colours ease from one to the next (registered properties, see @property below). */
-.nc[data-mode="listen"] { --glow-a: #7ff3ff; --glow-b: #1fa8ff; }
-.nc[data-mode="think"], .nc[data-mode="tool"] { --glow-a: #a9b6ff; --glow-b: #5a4dff; }
-.nc[data-mode="ask"] { --glow-a: #8ff5e0; --glow-b: #1fb5a0; }
-.nc[data-mode="error"] { --glow-a: #ffb4a8; --glow-b: #ff6a5a; }
-@property --glow-a { syntax: '<color>'; inherits: true; initial-value: #6fd6ff; }
-@property --glow-b { syntax: '<color>'; inherits: true; initial-value: #2a6bff; }
-.nc-mark { flex: none; color: #fff; font: 800 15px/1 "Doto", "Martian Mono", "Roamies Arabic", ui-monospace, monospace;
-  letter-spacing: .02em; text-shadow: 0 0 10px rgba(0, 30, 90, .55); white-space: nowrap; }
+.nc[data-mode="listen"] { --glow-a: ${C.accentHi}; --glow-b: ${C.gold}; }
+.nc[data-mode="think"], .nc[data-mode="tool"] { --glow-a: ${C.pink}; --glow-b: ${C.glow}; }
+.nc[data-mode="ask"] { --glow-a: ${C.cream}; --glow-b: ${C.gold}; }
+.nc[data-mode="error"] { --glow-a: ${C.warn}; --glow-b: ${C.bad}; }
+@property --glow-a { syntax: '<color>'; inherits: true; initial-value: ${C.accent}; }
+@property --glow-b { syntax: '<color>'; inherits: true; initial-value: ${C.plum}; }
+.nc-mark { flex: none; color: var(--nc-ink); font: 700 15px/1.2 var(--head); white-space: nowrap; }
 .nc:not(.drop) .nc-globe { order: -1; }
 .nc:not(.drop) .nc-status { margin-left: auto; max-width: min(${STATUS_MAX}px, var(--wing) - 20px); }
 .nc:not(.drop) .nc-mark { max-width: calc(var(--wing) - 54px); overflow: hidden; text-overflow: ellipsis; }
@@ -150,11 +156,11 @@
 .nc canvas { position: static; left: auto; top: auto; transform: none; will-change: auto; cursor: inherit; touch-action: auto; }
 .nc-globe { flex: none; width: 28px; height: 28px; image-rendering: pixelated; }
 /* The status is capped (STATUS_MAX), so a long tool line ends in … instead of stretching the pill past the card. */
-.nc-status { flex: none; display: flex; align-items: center; gap: 8px; color: var(--ink); white-space: nowrap; max-width: ${STATUS_MAX}px;
+.nc-status { flex: none; display: flex; align-items: center; gap: 8px; color: var(--nc-dim); white-space: nowrap; max-width: ${STATUS_MAX}px;
   overflow: hidden; text-overflow: ellipsis; }
 /* Sentence case and a step quieter than the name: the name is who, the status is what's happening. */
 .nc-label { display: inline-block; max-width: ${STATUS_MAX}px; overflow: hidden; text-overflow: ellipsis; will-change: transform, opacity;
-  font-size: 12px; line-height: 1.4; color: var(--ink); }
+  font-size: 15px; line-height: 1.4; color: var(--nc-dim); }
 /* The waveform and the lens ease in when they appear. */
 @keyframes nc-in { from { opacity: 0; transform: scaleX(.3); } }
 .nc[data-mode="listen"] .nc-wave, .nc[data-mode="talk"] .nc-wave { animation: nc-in .32s cubic-bezier(.2, .8, .2, 1); }
@@ -165,7 +171,7 @@
 /* Liquid: while it pours out of the notch or melts back in, a bridge of liquid glass (the goo layer below) joins the
    capsule to the notch; the capsule stays solid, its contents come in once it has split off. */
 .nc.drop.liquid .nc-row, .nc.drop.liquid .nc-skin { opacity: 0; transition: opacity .12s ease; }
-.nc.drop.liquid { box-shadow: none !important; }
+.nc.drop.liquid { box-shadow: none !important; background: #000; }
 .nc.drop .nc-skin, .nc.drop .nc-row { transition: opacity .16s ease; }
 .nc-goo { position: fixed; top: 0; left: 0; width: 500px; height: 140px; z-index: 8; pointer-events: none; display: none; }
 .nc-goo .g-layer { position: absolute; inset: 0; }
@@ -173,7 +179,7 @@
 .nc-goo i { position: absolute; display: block; background: #000; }
 .nc-goo .g-notch { border-radius: 0 0 14px 14px; }
 .nc-goo .g-tongue { border-radius: 0 0 50% 50% / 0 0 16px 16px; }
-.nc[data-mode="error"] .nc-status, .nc[data-mode="error"] .nc-label { color: #ffb4a8; }
+.nc[data-mode="error"] .nc-status, .nc[data-mode="error"] .nc-label { color: var(--nc-bad); }
 .nc-body { position: absolute; left: 0; right: 0; top: var(--row); padding-inline: 20px; box-sizing: border-box; opacity: 0;
   transition: opacity .2s ease .18s; }
 /* Words show the frame they arrive: no fade on the way in. */
@@ -185,51 +191,51 @@
 /* The scrollbar has its own lane in the card's right margin (--sb wide), so it never sits over the words, whether the
    system draws it over the content (macOS's default) or beside it; the words keep the same width either way. */
 .nc-text { --sb: 12px; margin: 0 calc(-1 * var(--sb)) 0 0; padding-right: var(--sb); box-sizing: border-box; scrollbar-gutter: stable;
-  max-height: ${MAX_BODY}px; overflow: hidden auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
-  scrollbar-width: thin; scrollbar-color: rgba(120,255,226,.35) transparent;
+  max-height: ${MAX_BODY}px; overflow: hidden auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--nc-ink);
+  font-size: 16px; scrollbar-width: thin; scrollbar-color: var(--nc-dim) transparent;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 /* Long replies scroll (wheel or trackpad); the edges fade only where there's more to see. */
 .nc-text::-webkit-scrollbar { width: 6px; }
-.nc-text::-webkit-scrollbar-thumb { background: rgba(120,255,226,.35); border-radius: 3px; }
+.nc-text::-webkit-scrollbar-thumb { background: var(--nc-dim); border-radius: 3px; }
 .nc-text::-webkit-scrollbar-track { background: transparent; }
 .nc-text.top { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%); }
 .nc-text.end { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
 .nc-text.top.end { -webkit-mask-image: none; }
-.nc-heard { color: var(--ink-3); }
+.nc-heard { color: var(--nc-dim); font-style: italic; }
 /* Each line is its own paragraph with its own direction (Arabic and Hebrew run right to left, in the Arabic font). */
-.nc-line:dir(rtl) { font-family: "Roamies Arabic RTL", "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; }
+.nc-line:dir(rtl) { font-family: "Roamies Arabic RTL", var(--head); }
 .nc-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
-.nc-choices button { display: inline-flex; align-items: center; gap: 8px; font: inherit; letter-spacing: inherit; line-height: 1.3; border-radius: var(--roam-radius);
-  padding: 4px 14px; cursor: pointer; border: 1px solid var(--roam-edge); background: transparent; color: var(--ink);
+/* The first choice is filled (ink on the cream pill, gold on the black notch), the others outlined. */
+.nc-choices button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font: 700 15px/1.2 var(--head); border-radius: 999px;
+  padding: 0 14px; cursor: pointer; border: 1.5px solid color-mix(in srgb, var(--nc-ink) 45%, transparent); background: transparent; color: var(--nc-ink);
   transition: background-color .15s ease, border-color .15s ease; }
-.nc-choices button.k { padding: 5px 8px 5px 14px; }
-.nc-choices button:hover { background: rgba(220, 255, 246, .08); }
-.nc-choices button:first-child { background: var(--accent); border-color: var(--accent); color: #000; }
-.nc-choices button:first-child:hover { background: #a8ffed; border-color: #a8ffed; }
-.nc-choices button:focus-visible, .nc-choices button.sel { outline: 2px solid var(--ink); outline-offset: 2px; }
-.nc-choices button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.nc-choices button.k { padding-inline-end: 9px; }
+.nc-choices button:hover { background: var(--nc-line); }
+.nc-choices button:first-child { background: var(--nc-ink); border-color: var(--nc-ink); color: var(--nc-bg); }
+.nc:not(.drop) .nc-choices button:first-child { background: var(--nc-acc); border-color: var(--nc-acc); color: var(--nc-on); }
+.nc-choices button:first-child:hover { filter: brightness(1.15); }
+.nc-choices button:focus-visible, .nc-choices button.sel { outline: 2px solid var(--nc-acc); outline-offset: 2px; }
 /* The key that answers it, inside its button. */
-.nc-choices kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 5px; font: 600 10px/1 "Martian Mono", ui-monospace, monospace;
-  border: 1px solid rgba(220, 255, 246, .28); color: rgba(220, 255, 246, .7); }
-.nc-choices button:first-child kbd { border-color: rgba(3, 39, 34, .35); color: rgba(3, 39, 34, .75); }
-/* Was this right? under a reply that did something: a footer of its own, quiet buttons (not Allow's accent), and the
+.nc-choices kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 5px; font: 600 12px/1 var(--mono);
+  background: color-mix(in srgb, currentColor 18%, transparent); color: inherit; }
+/* Was this right? under a reply that did something: a footer of its own, quiet buttons (not Allow's fill), and the
    thanks takes their place at the same height so the card doesn't jump. */
-.nc-rate { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 12px; min-height: 24px;
-  border-top: 1px solid rgba(220, 255, 246, .1); font-size: 12px; line-height: 1.3; color: var(--ink-2); }
+.nc-rate { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; min-height: 28px;
+  border-top: 1px solid var(--nc-line); font: 400 14px/1.3 var(--body); color: var(--nc-dim); }
 .nc-q { margin-inline-end: auto; }
-.nc-rate button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 5px 10px; border: 0; border-radius: var(--roam-radius);
-  font: inherit; letter-spacing: inherit; line-height: 1.3; background: transparent; color: rgba(220, 255, 246, .82); cursor: pointer;
+.nc-rate button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 5px 12px; border: 0; border-radius: 999px;
+  font: inherit; line-height: 1.3; background: transparent; color: var(--nc-ink); cursor: pointer;
   transition: background-color .15s ease, color .15s ease; }
-.nc-rate button:hover { background: rgba(220, 255, 246, .1); color: var(--ink); }
-.nc-rate button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.nc-rate button:hover { background: var(--nc-line); }
+.nc-rate button:focus-visible { outline: 2px solid var(--nc-acc); outline-offset: 2px; }
 .nc-rate button::before, .nc-thanks::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor;
   -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 .nc-rate .up { --ico: url("data:image/svg+xml,${ICON(UP)}"); }
 .nc-rate .down { --ico: url("data:image/svg+xml,${ICON(DOWN)}"); }
-.nc-thanks { display: inline-flex; align-items: center; gap: 8px; padding: 5px 0; color: rgba(220, 255, 246, .82);
+.nc-thanks { display: inline-flex; align-items: center; gap: 8px; padding: 5px 0; color: var(--nc-ink);
   --ico: url("data:image/svg+xml,${ICON(CHECK)}"); animation: nc-thanks .28s cubic-bezier(.2, .8, .2, 1); }
-.nc-thanks::before { background: var(--accent); }
+.nc-thanks::before { background: var(--nc-acc); }
 @keyframes nc-thanks { from { opacity: 0; transform: translateY(3px); } }
 @media (prefers-reduced-motion: reduce) {
   .nc, .nc.closing { transition: opacity .18s ease; }
@@ -331,8 +337,8 @@
     el.style.setProperty('--f', '0px');
     let w = n.real ? n.w * 0.62 : 120, h = n.real ? Math.min(n.h, row) : row, r = h / 2, y = n.real ? 0 : -row - 12;
     if (s !== 'rest') {
-      const side = Math.max(st.markW, st.statusW);
-      w = Math.min(OPEN_W, Math.max(200, 2 * (side + 20 + 12) + 30, st.minW || 0)); h = row; r = row / 2; y = n.h + GAP;
+      // Her face, her name, a gap, then the status, with the row's padding either end.
+      w = Math.min(OPEN_W, Math.max(170, st.markW + st.statusW + 92, st.minW || 0)); h = row; r = row / 2; y = n.h + GAP;
     }
     // Within a turn the pill only grows: a shorter status doesn't shrink it and grow it again a moment later.
     if (s !== 'rest') st.minW = w;
@@ -540,10 +546,10 @@
       wctx.lineTo(x0, y0);
     };
     wctx.lineCap = 'round'; wctx.lineJoin = 'round';
-    // An echo underneath, flipped and dim, then the glow, then a bright core.
-    path(-0.55); wctx.strokeStyle = 'rgba(70, 140, 255, .35)'; wctx.lineWidth = 1.2; wctx.shadowBlur = 0; wctx.stroke();
-    path(1); wctx.strokeStyle = 'rgba(80, 170, 255, .55)'; wctx.lineWidth = 3.2; wctx.shadowColor = '#3d8bff'; wctx.shadowBlur = 8; wctx.stroke();
-    wctx.strokeStyle = '#e9fbff'; wctx.lineWidth = 1.3; wctx.shadowBlur = 0; wctx.stroke();
+    // An echo underneath, flipped and dim, then the wave itself: gold on the cream pill, bright gold on the black notch.
+    const ink = drop() ? C.gold : C.accent;
+    path(-0.55); wctx.globalAlpha = 0.4; wctx.strokeStyle = ink; wctx.lineWidth = 1.2; wctx.stroke();
+    path(1); wctx.globalAlpha = 1; wctx.strokeStyle = ink; wctx.lineWidth = 2.4; wctx.stroke();
   };
 
   // A reply can finish generating before its first audio chunk, or between two chunks.

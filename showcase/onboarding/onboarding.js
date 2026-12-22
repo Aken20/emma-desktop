@@ -14,11 +14,11 @@
 
   // ---------------------------------------------------------------- the Sidekick
   const canvas = $('roamie'), ctx = canvas.getContext('2d'), quipEl = $('quip'), tailEl = $('quip-tail');
-  const HOME = { x: 150, y: 330 };
+  const HOME = { x: 165, y: 330 }; // the middle of her side of the window (onboarding.css: --stage)
   let W = innerWidth, H = innerHeight, dpr = 1, K = null, clock = 0, actUntil = 0, poseFn = null;
   const env = {
     w: W, h: H, dpr, t: 0, unit: 330, transparent: true, spawn: { ...HOME },
-    safe: { left: 30, right: W - 290, top: 70, bottom: 50 },
+    safe: { left: 30, right: W - 310, top: 70, bottom: 50 },
     mouse: { x: 0, y: 0, inside: false, active: false }, sleepy: 0, reduced: reduced.matches,
   };
   const sidekick = Roamie.ditherKit({
@@ -109,7 +109,7 @@
     W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     Object.assign(env, { w: W, h: H, dpr });
-    env.safe.right = W - 290;
+    env.safe.right = W - 310;
     sidekick.resize(env);
   }
   addEventListener('resize', resize);
@@ -1162,13 +1162,15 @@
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['classic', 'Emma'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']];
+  const LOOKS = [['classic', 'Emma'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Default', null, 44], ['small', 'Small', null, 28], ['cursor', 'Cursor', null, 18]];
   const LOOK_QUIPS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
+  const sizeDisc = (px) => { const d = el('span', { className: 'av', ariaHidden: 'true' }); d.style.setProperty('--s', `${px}px`); d.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 9.500v1.500M16 9.500v1.500M8 15c1.200 1.400 2.500 2 4 2s2.800-.6 4-2"/></svg>'; return d; };
   const look = {
     radios(id, list, value, pickIt) {
-      $(id).replaceChildren(...list.map(([v, label]) => {
+      $(id).replaceChildren(...list.map(([v, label, note, px]) => {
         const on = v === value;
-        const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on ? 0 : -1 }, el('span', { className: 'px cap', textContent: label }));
+        // A size also shows her place at that size and says what it is good for.
+        const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on ? 0 : -1 }, px ? sizeDisc(px) : null, el('span', { className: 'px cap', textContent: label }), note ? el('small', { textContent: note }) : null);
         b.setAttribute('aria-checked', String(on));
         b.onclick = () => { if (!on) pickIt(v); };
         return b;
@@ -1203,6 +1205,16 @@
 
   // Required steps unlock after a while anyway, so a missed permission event can never trap anyone.
   let stuckTimer = null, escape = false;
+  // A step taller than the window scrolls: the edge with more beyond it fades, so the step never just stops mid-row.
+  function cue() {
+    const n = sections[cur]; if (!n) return;
+    const over = n.scrollHeight - n.clientHeight > 8;
+    n.classList.toggle('more-below', over && n.scrollTop + n.clientHeight < n.scrollHeight - 8);
+    n.classList.toggle('more-above', over && n.scrollTop > 8);
+  }
+  document.addEventListener('scroll', cue, true);
+  addEventListener('resize', cue);
+  setInterval(cue, 500); // steps fill in as answers arrive (permissions, the chat), with no one event to hang this on
   function nav() {
     const s = STEPS[cur]; if (!s) return;
     const ready = !s.ready || s.ready();
