@@ -12,10 +12,14 @@
 // fits in that time: near by she hops over, far away she vanishes in petals and appears there. She never shows a
 // touch the helper didn't announce, and a run that didn't work ends with her looking sorry.
 //
+// Pointing things out: while a drawing marks something on the screen (ink.js) her fingertip is its pen, and she goes
+// along with the line. A step in an app goes first: she leaves the drawing, which then draws itself.
+//
 // The camera is flat, so a pixel on the screen is a point in her world and her fingertip lands where it is told.
 // API: Roamie.remiBody.can() → she could come now (starts loading her if need be) · .start(x, y, height) from a spot
 // (her disc) · .step({ x, y, w, h, do, lead, hover }) · .end(x, y, { missed }) → resolves once she is home ·
 // .drop() gone at once · .active
+// .pen: take(x, y) (from there when she isn't here) · move · jump · set · trace · tap · rest · park · release · held · tip
 // .stay(on, height): here for good, or gone · .hit(x, y) → on her, for clicks · .ptr(x, y): where the mouse is ·
 // .play(name): a gesture (remi-idle.js)
 (() => {
@@ -32,7 +36,7 @@
   let H = 236, w = 0, h = 0, ox = 0, oy = 0, dpr = 1;
   const CALM = 20, LIVELY = 30, ASLEEP = 10, SPOT = 'emma-spot'; // frames a second at home; where along the bottom she stands (0..1)
   let stays = false, brain = null, timer = 0, drag = null, mouse = { x: -1, y: -1, at: 0 }, usedAt = 0;
-  let me = null, co = null, petals = [], rings = [], resolveEnd = null, blinkAt = 2, mouth = 0;
+  let me = null, co = null, petals = [], rings = [], resolveEnd = null, tall = 236, blinkAt = 2, mouth = 0;
 
   // ---- the model: bone lengths once, then a two-bone reach that puts a fingertip on a point
   function rig() {
@@ -86,9 +90,9 @@
   function spotOn(s) { return FIELDS.has(s.do) && s.w > 160 ? [s.x + s.w - 22, s.y + Math.min(s.h / 2, 18)] : [s.x + s.w / 2, s.y + s.h / 2]; }
   // Where to stand for a point: an arm's length to its right (to its left near the right edge), so that it is at chest
   // height. Low on the screen she stands behind its bottom edge (hide: where she is cut off), so she still reaches it.
-  function stand(x, y) {
+  function stand(x, y, keep = null) {
     const a = area(), feet = Math.max(y + H * 0.7, a.t + H * 1.02), dy = y - (feet - H * SHOULDER), far = Math.sqrt(Math.max((H * REACH) ** 2 - dy * dy, (H * 0.1) ** 2)) + H * OUT;
-    const right = x + far + H * 0.24 < a.r;
+    const right = x + far + H * 0.24 < a.r - (keep === 'left' ? H * 0.6 : 0); // drawing, she doesn't change sides back and forth
     return { x: x + (right ? far : -far), y: feet, side: right ? 'right' : 'left', air: feet < a.b - 4, hide: feet > a.b && y < a.b - 12 ? a.b : null };
   }
 
@@ -118,7 +122,14 @@
     yield* over(T - go, (u) => { me.reach = lerp(r0, 1, ease(u)); me.yaw = lerp(stay ? yaw0 : turn, turn, u); me.to = [x + away * 14 * (1 - u * u), y]; });
     // Now: the helper acts at this moment. A hover only rests there.
     if (!s.hover) { rings.push({ x, y, t: 0 }); R.sfx?.play?.('pip'); }
-    if (s.do === 'scroll') { yield* over(0.4, (u) => { me.to = [x, y - Math.sin(u * Math.PI) * 26]; }); }
+    if (s.do === 'scroll') {
+      // The way a hand moves a page: down the page is a push up. To the very end she goes on until the next step.
+      const [dir, end] = String(s.dir ?? 'down').split(' to '), [vx, vy] = { up: [0, 1], left: [1, 0], right: [-1, 0] }[dir] ?? [0, -1];
+      for (let i = 0; i < (end ? 60 : 2); i++) {
+        yield* over(0.2, (u) => { const k = (ease(u) - 0.5) * 44; me.to = [x + vx * k, y + vy * k]; me.reach = 1; });
+        yield* over(0.18, (u) => { const k = (0.5 - ease(u)) * 44; me.to = [x + vx * k, y + vy * k]; me.reach = 1 - Math.sin(u * PI) * 0.22; });
+      }
+    }
     else yield* over(0.14, (u) => { me.to = [x + away * 6 * u, y]; });
     if (TYPES.has(s.do)) {
       yield* over(0.16, (u) => { me.reach = 1 - u; me.keys = u; });
@@ -136,6 +147,31 @@
     if (!stays) { puff(x, y); return; }
     yield* arrive();
     const f = resolveEnd; resolveEnd = null; f?.();
+  }
+  // ---- drawing: the tip of her finger is the pen, and she goes where it goes
+  const pen = { tip: [0, 0], speed: 1, idle: null, at: 0, done: null };
+  const drawing = () => me?.mode === 'draw';
+  const settle = () => { const f = pen.done; pen.done = null; f?.(); };
+  const letGo = () => { pen.idle = null; settle(); };
+  function glide(sec, f) {
+    if (!drawing()) { f(1); return Promise.resolve(); }
+    settle(); return new Promise((res) => { pen.done = res; run((function* () { yield* over(sec / pen.speed, f); settle(); })()); });
+  }
+  function follow(dt) {
+    if (pen.idle) pen.tip = pen.idle(t - pen.at);
+    const [x, y] = pen.tip, to = stand(x, y, me.side), k = 1 - Math.exp(-dt * 16), away = to.side === 'right' ? 1 : -1;
+    if (to.side !== me.side) { me.side = to.side; me.reach = 0; }
+    me.x += (to.x - me.x) * k; me.y += (to.y - me.y) * k;
+    // Never so far behind that her finger comes off the line.
+    const sx = me.x - away * H * OUT, sy = me.y - H * SHOULDER, d = Math.hypot(x - sx, y - sy), max = H * REACH;
+    if (d > max) { me.x += (x - sx) * (1 - max / d); me.y += (y - sy) * (1 - max / d); }
+    me.reach += (1 - me.reach) * (1 - Math.exp(-dt * 14)); me.yaw += (-away * 0.42 - me.yaw) * k;
+    me.look = me.to = pen.tip; me.hide = to.hide; me.air = me.y < area().b - 4;
+  }
+  function* appear(x, y) {
+    if (me.show > 0) { const s0 = me.show, r0 = me.reach; puff(me.x, me.y - me.hop - H * 0.45); yield* over(0.12, (u) => { me.show = s0 * (1 - u); me.reach = r0 * (1 - u); }); }
+    pen.tip = [x, y]; const to = stand(x, y); Object.assign(me, { x: to.x, y: to.y, side: to.side, hop: 0, yaw: to.side === 'right' ? -0.42 : 0.42 }); puff(to.x, to.y - H * 0.45);
+    yield* over(0.18, (u) => { me.show = u; });
   }
   // ---- at home
   const floor = () => area().b;
@@ -247,6 +283,7 @@
     for (const r of rings) r.t += dt; rings = rings.filter((r) => r.t < 0.45);
     if (me.mode === 'home') { gravity(dt); me.calm = 1; } else me.calm = Math.max(0, me.calm - dt / 0.12);
     if (co?.next(dt).done) { co = null; if (resolveEnd || me.mode === 'out') { gone(); return; } }
+    if (drawing()) follow(dt);
     try { if (!rig()) { gone(); return; } paint(pose(dt)); } catch (e) { R.remiLive?.fail?.(e); gone(); return; }
     // At work every frame counts. At home there are far fewer: she is on the screen all day.
     const fps = me.mode !== 'home' || drag || co || me.hop > 0 ? 0 : still() ? 2 : brain?.posture === 'sleep' ? ASLEEP : brain?.doing || usedAt > now - 1500 ? LIVELY : CALM;
@@ -255,7 +292,7 @@
   // Out of a wait between two frames at home: work starts now.
   const awake = () => { if (timer) { clearTimeout(timer); timer = 0; last = performance.now(); raf = requestAnimationFrame(frame); } };
   function gone() {
-    if (raf) cancelAnimationFrame(raf); if (timer) clearTimeout(timer); timer = raf = 0; drag = null; me = null;
+    if (raf) cancelAnimationFrame(raf); if (timer) clearTimeout(timer); timer = raf = 0; drag = null; me = null; letGo();
     if (kit?.leg) { kit.vrm.scene.position.set(0, 0, 0); kit.vrm.scene.rotation.z = 0; }
     co = null; petals = []; rings = []; if (cv) cv.style.display = 'none';
     R.remiLive?.rest?.(); const f = resolveEnd; resolveEnd = null; f?.();
@@ -264,7 +301,7 @@
   // From home, from the air if she was being carried, or on her way out: to work from wherever she is seen now.
   function toWork() {
     if (me.mode === 'work') return;
-    if (me.mode === 'out' || co) { co = null; me.show = 1; }
+    letGo(); if (me.mode === 'out' || co) { co = null; me.show = 1; }
     Object.assign(me, { mode: 'work', y: me.y - me.hop, hop: 0, fall: 0, give: 0 }); drag = null; awake();
   }
   function put() {
@@ -292,6 +329,7 @@
     },
     // Here for good (or not any more). Asked again and again by the overlay: cheap when nothing changes. Work goes on.
     stay(on, height = 236) {
+      tall = height;
       stays = !!on && !document.hidden && !R.game && !!R.remiIdle && !!rig();
       if (me && me.mode === 'home' && (!stays || H !== fit(height) || dpr !== Math.min(2, window.devicePixelRatio || 1))) { awake(); run(out()); } else if (!me && stays) { begin(0, 0, height); run(arrive()); }
       return stays;
@@ -303,6 +341,40 @@
     step(s) { if (!me) return; toWork(); if (resolveEnd) { const f = resolveEnd; resolveEnd = null; f(false); } run(touch({ hover: false, do: 'click', lead: 330, ...s })); },
     end(x = home?.[0] ?? 0, y = home?.[1] ?? 0, { missed = false } = {}) { if (!me) return Promise.resolve(true); return new Promise((res) => { resolveEnd = (v = true) => res(v); run(leave(x, y, missed)); }); },
     drop(only) { if (me && (!only || only === me.mode)) gone(); },
+    pen: {
+      get held() { return drawing(); },
+      get tip() { return pen.tip; },
+      set speed(v) { pen.speed = v || 1; },
+      // From her place, or whole from (x, y) when she isn't here. False: she can't, and the drawing draws itself.
+      async take(x, y) {
+        if (drawing()) return true;
+        if (!api.can() || (me?.mode === 'work' && !resolveEnd)) return false; // she is in the middle of something
+        if (!me) { begin(x, y, tall); puff(x, y); }
+        drag = null; if (me.mode === 'home') { me.y -= me.hop; me.hop = 0; } else if (co) me.show = 0;
+        Object.assign(me, { mode: 'draw', fall: 0, give: 0, reach: 0, keys: 0, expr: 'neutral' }); home = [x, y]; co = null;
+        Object.assign(pen, { idle: null, speed: 1, tip: [me.x, me.y - H * SHOULDER] }); awake();
+        const f = resolveEnd; resolveEnd = null; f?.(); // her last job is over
+        return true;
+      },
+      move(x, y) {
+        pen.idle = null; const [x0, y0] = pen.tip, d = Math.hypot(x - x0, y - y0);
+        if (d < 2) return Promise.resolve();
+        if (d > 420 || (drawing() && me.show < 1)) { if (!drawing()) return Promise.resolve(); settle(); return new Promise((res) => { pen.done = res; run((function* () { yield* appear(x, y); settle(); })()); }); }
+        return glide(clamp(0.16 + d / 2600, 0.18, 0.5), (u) => { const e = ease(u); pen.tip = [lerp(x0, x, e), lerp(y0, y, e) - Math.sin(PI * e) * Math.min(18, d * 0.08)]; });
+      },
+      jump: (x, y) => api.pen.move(x, y),
+      set(x, y) { if (drawing() && !pen.done) { pen.idle = null; pen.tip = [x, y]; } },
+      async trace(pts, dur, onP = () => {}) {
+        if (!pts?.length) return;
+        await api.pen.move(...pts[0]);
+        if (!drawing()) return; // called away to a step: the line is not hers any more, and onP stops where she left it
+        await glide(dur, (u) => { const e = ease(u), f = e * (pts.length - 1), i = Math.min(Math.floor(f), pts.length - 1), a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)]; pen.tip = [lerp(a[0], b[0], f - i), lerp(a[1], b[1], f - i)]; onP(e); });
+      },
+      async tap(x, y) { await api.pen.move(x, y); if (!drawing()) return; R.sfx?.play?.('pip'); await glide(0.16, (u) => { pen.tip = [x, y + Math.sin(u * PI) * 3]; }); },
+      rest(x, y) { const [x0, y0] = pen.tip; return glide(0.2, (u) => { const e = ease(u); pen.tip = [lerp(x0, x + 16, e), lerp(y0, y + 14, e)]; }); },
+      park(kind, x, y) { pen.at = t; pen.idle = kind === 'tap' ? (s) => [x, y + Math.max(0, Math.sin(s * 4.5)) * 3] : kind === 'circle' ? (s) => [x + Math.cos(s * 2.4) * 6, y + Math.sin(s * 2.4) * 4] : null; },
+      release() { if (!drawing()) return Promise.resolve(); letGo(); me.mode = 'work'; me.hide = me.y > area().b ? area().b : null; return api.end(); },
+    },
     // Let go of, whatever the mouse is doing: something else needs every click.
     putDown: () => put(),
     // Her face, for what the overlay hangs beside her (a tag, a bubble).

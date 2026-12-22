@@ -92,4 +92,18 @@ notch.enabled = true; // as the setting does mid-reply, when the Roamie is left 
 await R.ink.whenIdle();
 assert.equal(agent.pen.held, false, 'and lets it go even though the capsule came on meanwhile');
 assert.equal(seen.release, 2);
+await clear();
+
+// Emma whole on the desktop (remi-body.js), capsule or not: she is the pen for marks, never for cards, and her disc stays away.
+agent.visible = false; const hers = { trace: 0, release: 0 };
+R.remiBody = { active: true, pen: { held: false, tip: [0, 0], speed: 1, async take() { R.remiBody.pen.held = true; return true; }, release() { hers.release++; R.remiBody.pen.held = false; return new Promise(() => {}); }, async trace(pts, dur, onP) { hers.trace++; onP(1); }, move: async () => {}, rest: async () => {}, tap: async () => {}, park: noop, set: noop } };
+agent.hand.canPoint = true; R.rtlFont = (font) => font;
+const only = (id, mark, last = true) => ({ type: 'draw', id, seg: 0, last, beats: [{ n: 0, caption: 'This.', marks: [mark] }] }), line = (id) => ({ kind: 'underline', part: `${id}.u`, at: { rect: [200, 300, 240, 22] } });
+for (const on of [true, false]) {
+  notch.enabled = on; const was = seen.take, lines = hers.trace;
+  R.ink.play(only('e1', line('e1'), false)); await R.ink.whenIdle(); assert.equal(hers.trace, lines + 1, 'her finger draws the line'); assert.equal(R.remiBody.pen.held, true, 'she waits for the next part');
+  R.ink.play({ type: 'draw', id: 'e1', seg: 1, last: true, beats: [] }); await R.ink.whenIdle(); assert.equal(R.remiBody.pen.held, false, 'an early end lets her go, and nothing waits for her walk home');
+  R.ink.play(only('e2', { kind: 'write', part: 'e2.w', text: 'hi', at: { rect: [200, 300, 240, 22] } }, false)); R.ink.play(only('e2', { kind: 'note', part: 'e2.n', text: 'a card' })); await R.ink.whenIdle(); assert.equal(R.remiBody.pen.held, false, 'not in front of a card');
+  assert.equal(seen.take, was, 'and no disc beside her'); assert.equal(agent.visible, false); await clear();
+}
 console.log('capsule drawing tests: passed');

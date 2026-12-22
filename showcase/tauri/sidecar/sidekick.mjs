@@ -406,7 +406,7 @@ const MAC = process.platform === 'darwin';
 let notchScreen = false;
 const notchMode = () => pickNotch({ notchScreen, pick: config.notch });
 // Tells the overlay page where I appear (and how the capsule animates).
-const stayUi = () => ui({ kind: 'stay', on: config.stay !== false && (config.look ?? 'classic') === 'remi' }); // Emma on the desktop between jobs (roamies/remi-body.js)
+const stayUi = () => ui({ kind: 'stay', on: config.stay !== false && (config.look ?? 'classic') === 'remi', over: config.comeOver !== false }); // Emma on the desktop between jobs (roamies/remi-body.js)
 const notchUi = () => ui({ kind: 'notch', on: notchMode() !== 'off', style: notchMode() === 'off' ? 'spread' : notchMode() });
 // What the model is told about the computer. "darwin" alone left it using PC habits: Cmd+End (does nothing in Mac
 // text, so lines landed at the top) and GNU flags like cat -A that macOS doesn't have. Read once; it never changes mid-run.
@@ -2900,7 +2900,7 @@ async function onMenu(id, via) {
     config.stay = config.stay === false; saveConfig(); stayUi(); menu();
     say(config.stay ? "I'll keep you company on the desktop." : "I'll be out of sight until you need me.", 'happy');
   } else if (id === 'comeover') {
-    config.comeOver = config.comeOver === false; saveConfig(); menu();
+    config.comeOver = config.comeOver === false; saveConfig(); stayUi(); menu();
     say(config.comeOver ? "I'll come over and touch what I work on." : "I'll stay in my place while I work.", 'happy');
   } else if (id === 'fasthands') {
     // Off also turns the picture switch off, so switching it on again later never sends pictures by surprise.

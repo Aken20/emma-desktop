@@ -604,7 +604,7 @@
     if (m.kind === 'sound') { if (Roamie.sfx) Roamie.sfx.enabled = m.on; return; }
     if (m.kind === 'keep_replies') { Roamie.keepReplies = !!m.on; return; }
     if (m.kind === 'size') { for (const t of Roamie.tiles ?? []) t.creature.setForm?.(m.size); return; }
-    if (m.kind === 'stay') { stayOn = !!m.on; stayCheck(); return; }
+    if (m.kind === 'stay') { stayOn = !!m.on; Roamie.comesOver = m.over !== false; stayCheck(); return; }
     if (m.kind === 'look') {
       for (const t of Roamie.tiles ?? []) t.creature.setLook?.(m.look);
       field.setAttribute('aria-label', `Message for ${NAMES[m.look] ?? NAMES.classic}`);
@@ -627,7 +627,7 @@
         const [x, y, w, h] = m.step.bounds, o = Roamie.origin ?? { x: 0, y: 0 }, px = x + w / 2 - o.x, py = y + h / 2 - o.y;
         // A spot on another display isn't this overlay's to show.
         if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) {
-          const herself = m.step.lead > 0 && hand?.body?.({ x: x - o.x, y: y - o.y, w, h, do: m.step.do, lead: m.step.lead, hover: !!m.step.hover });
+          const herself = m.step.lead > 0 && hand?.body?.({ x: x - o.x, y: y - o.y, w, h, do: m.step.do, dir: m.step.dir, lead: m.step.lead, hover: !!m.step.hover });
           if (!herself) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
         }
       } else if (m.borrow) { if (!hand?.canBody) hand?.begin(); }

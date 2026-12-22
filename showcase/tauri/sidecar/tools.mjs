@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/gg-engine';
 import { z } from 'zod';
-import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
+import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen, scrollWay } from './pointing.mjs';
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
@@ -406,7 +406,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const lead = Number.isFinite(ev.lead) && ev.lead > 0 ? Math.min(ev.lead, 400) : 0;
       if (ev.ev === 'step') lastStep = { do: ev.do, at: Date.now() + lead };
       if (ev.ev === 'borrow') ui({ kind: 'hands', borrow: true });
-      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}), ...(lead ? { lead, do: String(ev.do ?? '') } : {}) } });
+      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}), ...(lead ? { lead, do: String(ev.do ?? ''), ...scrollWay(ev) } : {}) } });
     } : undefined;
     // While the character comes over and touches each spot, the helper waits a moment for her before each step.
     const wait = acting ? handsLead() : 0;
@@ -790,7 +790,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const busy = lastRead?.turn === turn ? lastRead.controls.filter((c) => !c.offscreen && c.bounds).slice(0, 300).map((c) => c.bounds) : [];
     ink.active++;
     // Lookups are shared until a click or hover (then the screen may have changed, and words are retried a moment).
-    let look = null;
+    let look = null, open = -1; // the segment sent last, while the overlay still expects another
     try {
       for (const [k, sg] of segs.entries()) {
         if (ctx?.signal?.aborted) return stopped();
@@ -823,6 +823,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         const out = seg.map((b, j) => ({ ...b, n: sg.from + j + 1, caption: plain(b.say), voiced: !!speak(b.say), ...(args.deep && sg.from + j + 1 < beats.length ? { read: readSecs(b.marks) } : {}) }));
         said.push(...out.map((b) => b.caption));
         ui({ kind: 'agent', e: { type: 'draw', id, seg: k, beats: out, edits: k ? [] : edits, last: k === segs.length - 1, win, busy: k ? [] : busy, ...(opts.fade ? { fade: opts.fade } : {}), ...(args.deep ? { deep: true } : {}) } });
+        open = k === segs.length - 1 ? -1 : k;
         // The first beat must show; later ones queue behind it on the overlay without holding this up.
         if (!k) {
           const started = await inkWait(`${id}:start:0`, 15_000, ctx?.signal);
@@ -839,7 +840,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         if (lastShot) lastShot.used = true;
         await new Promise((res) => setTimeout(res, 350));
       }
-    } finally { ink.active--; }
+    } finally {
+      ink.active--;
+      // Ended early (no click came, a place wasn't found): the overlay is told, or the pen stays out waiting for more.
+      if (open >= 0 && !ctx?.signal?.aborted) ui({ kind: 'agent', e: { type: 'draw', id, seg: open + 1, beats: [], edits: [], last: true, win: null, busy: [], ...(opts.fade ? { fade: opts.fade } : {}) } });
+    }
     if (windowBound()) { [ink.win, ink.page] = await Promise.all([frontWin(), frontPage()]); ink.front = ink.win?.key ?? ''; watchStale(); if (ink.win) watchClicks(true); }
     const list = describeParts(drawn);
     if (shut.length) notes.push(args.deep ? `A deep explanation shows one card at a time, so each closed as the next came (${shut.join(', ')}); only the last is up now.` : `Only ${LIMITS.cardsShown} cards stay up at once, so the oldest closed as newer ones were drawn (${shut.join(', ')}).`);

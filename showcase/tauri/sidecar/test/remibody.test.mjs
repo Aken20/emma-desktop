@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { afterKill } from '../handsstop.mjs';
+import { scrollWay } from '../pointing.mjs';
 
 const root = new URL('../../../', import.meta.url), read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
 // Just enough of three.js for a pose: vectors do real sums, turns are ignored.
@@ -105,6 +106,31 @@ for (const ms of [1300, 1440, 1500, 1600, 1660, 1800]) { const w = world(); w.bo
 for (const wait of [0, 130]) { const w = world(); w.body.stay(true); w.run(400); const x = w.body.at.x; w.fire('pointerdown', x, 760); w.fire('pointermove', 1200, 400); if (wait) { w.fire('pointerup', 1200, 400); w.run(wait); } assert.ok(w.body.at.hop > 0); w.body.start(9, 9); w.body.step(step()); w.run(346); assert.equal(w.body.at.hop, 0); assert.equal(w.body.at.rings, 1); w.fire('pointermove', 100, 100); assert.ok(Math.abs(w.body.at.x - 640) < 200, 'the mouse has let go of her'); }
 // A card over her keeps its clicks.
 { const w = world(); w.body.stay(true); w.run(400); w.Roamie.inkHit = () => true; assert.equal(w.fire('pointerdown', w.body.at.x, 760), false); assert.equal(w.fire('contextmenu', w.body.at.x, 760), false); }
+// ---- pointing things out: her finger is the pen, on the line all the way, and a step in an app goes first
+{
+  const w = world(), line = [[300, 300], [900, 340], [500, 600]]; w.body.stay(true); w.run(400);
+  assert.equal(await w.body.pen.take(800, 34), true); assert.equal(w.body.at.mode, 'draw');
+  let done = false, seen = 0; w.body.pen.trace(line, 1, (u) => { seen = u; }).then(() => { done = true; });
+  for (let i = 0; i < 140 && !done; i++) {
+    w.run(16); await null; await null; await null; const a = w.body.at;
+    if (seen > 0) assert.ok(Math.hypot(Math.abs(a.x - a.to[0]) - 236 * 0.055, a.to[1] - (a.y - 236 * 0.8)) < 236 * 0.35, `her finger reaches the line at ${seen}`);
+  }
+  assert.equal(done, true); assert.equal(seen, 1); assert.deepEqual([...w.body.pen.tip].map(Math.round), [500, 600]); assert.equal(w.body.hit(w.body.at.x, w.body.at.y - 100), false, 'clicks go through her');
+  w.body.pen.park('tap', 500, 600); w.run(3000); assert.equal(w.body.at.show, 1, 'she waits there');
+  w.body.pen.release(); w.run(2200); await null; assert.equal(w.body.at.mode, 'home'); assert.equal(w.body.at.y, 860); assert.equal(w.body.pen.held, false);
+}
+// Called away in the middle of a line: the line's promise still ends, and she touches in time.
+{
+  const w = world(); w.body.stay(true); w.run(400); await w.body.pen.take(800, 34); let done = false; w.body.pen.trace([[300, 300], [900, 340]], 1).then(() => { done = true; }); w.run(200); await null; await null; w.run(300);
+  w.body.start(9, 9); w.body.step(step()); assert.equal(w.body.pen.held, false); await new Promise((r) => setImmediate(r)); assert.equal(done, true); w.run(346); assert.equal(w.body.at.rings, 1); assert.equal(w.body.at.mode, 'work');
+  assert.equal(await w.body.pen.take(1, 1), false, 'not in the middle of a job'); let over = null; w.body.end(9, 9).then((v) => { over = v; }); w.run(200);
+  assert.equal(await w.body.pen.take(1, 1), true, 'but right after one'); await null; assert.equal(over, true); w.body.drop('work'); assert.equal(w.body.active, true);
+}
+// Not on the desktop between jobs: she comes for the drawing and goes after it.
+{ const w = world(); assert.equal(await w.body.pen.take(800, 34), true); const p = w.body.pen.move(300, 300); w.run(400); await p; assert.equal(w.body.at.show, 1); w.body.pen.release(); w.run(2200); assert.equal(w.body.active, false); assert.equal(w.idle, true); }
+// Scrolling: a push up the page to go down, the other way to go up; to the very end she goes on till the next step.
+for (const [dir, sign] of [['down', -1], ['up', 1], ['down to the end', -1]]) { const w = world(); w.body.start(700, 400); w.body.step(step({ do: 'scroll', dir })); w.run(350); const y = w.body.at.to[1]; w.run(170); assert.equal(Math.sign(w.body.at.to[1] - y), sign, dir); w.run(4000); const a = w.body.at.to[1]; w.run(64); assert.equal(w.body.at.to[1] !== a, dir.includes('end'), dir); }
+assert.deepEqual(scrollWay({ do: 'scroll', label: 'down to the end' }), { dir: 'down to the end' }); for (const x of [{ do: 'scroll', label: 'my password' }, { do: 'scroll', label: 'down my password' }, { do: 'fill', label: 'up' }, {}, null]) assert.deepEqual(scrollWay(x), {}, 'only a direction is passed on, never words from an app');
 // Less motion asked for: she stands there, still. No model, or a game in front: she isn't there.
 { const w = world({ reduced: true }); w.body.stay(true); w.run(600); assert.equal(w.body.at.show, 1); const n = w.log.renders; w.run(3000); assert.ok(w.log.renders - n < 10); assert.equal(w.body.can(), false); }
 { const w = world({ ready: false }); assert.equal(w.body.stay(true), false); assert.equal(w.body.active, false); } { const w = world(); w.Roamie.game = true; assert.equal(w.body.stay(true), false); }
@@ -122,7 +148,7 @@ for (const wait of [0, 130]) { const w = world(); w.body.stay(true); w.run(400);
 }
 
 // The setting: on unless switched off, told to the page when it changes, and only for her.
-{ const side = read('tauri/sidecar/sidekick.mjs'); assert.match(side, /\n  stay: true,/); assert.match(side, /const stayUi = \(\) => ui\(\{ kind: 'stay', on: config\.stay !== false && \(config\.look \?\? 'classic'\) === 'remi' \}\)/); assert.equal(side.match(/\bstayUi\(\);/g).length, 3); }
+{ const side = read('tauri/sidecar/sidekick.mjs'); assert.match(side, /\n  stay: true,/); assert.match(side, /const stayUi = \(\) => ui\(\{ kind: 'stay', on: config\.stay !== false && \(config\.look \?\? 'classic'\) === 'remi', over: config\.comeOver !== false \}\)/); assert.equal(side.match(/\bstayUi\(\);/g).length, 4); }
 
 // ---- the wait: asked for only while acting and only as long as she needs; never what is typed
 const tools = read('tauri/sidecar/tools.mjs'), side = read('tauri/sidecar/sidekick.mjs');

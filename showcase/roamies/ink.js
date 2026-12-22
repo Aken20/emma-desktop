@@ -300,8 +300,17 @@
   const agent = () => R.tiles?.find((t) => t.creature?.agent)?.creature?.agent ?? null;
   // With the capsule on, the capsule is all that shows (#246, as #165 did for the summon keys): drawings draw
   // themselves instead of bringing the Sidekick out as their pen.
-  const sidekick = () => (R.notch?.enabled ? null : agent());
-  const penApi = () => sidekick()?.pen ?? null;
+  // So they do while Emma is whole on the screen (G.self): her disc never comes out beside her.
+  const sidekick = () => (R.notch?.enabled || G.self ? null : agent());
+  // Emma whole on the desktop points at what is marked on the screen herself (remi-body.js), capsule or not. Cards draw
+  // themselves then: she would stand in front of what they say.
+  const herPen = () => (R.remiBody?.pen?.held ? R.remiBody.pen : null);
+  const penApi = () => herPen() ?? sidekick()?.pen ?? null;
+  const point = async () => {
+    if (herPen()) return true;
+    if (!agent()?.hand?.canPoint) return false;
+    return R.remiBody.pen.take(W / 2, (R.safe?.top ?? 0) + 34);
+  };
   const tipNow = () => penApi()?.held ? penApi().tip : [W * 0.8, H * 0.8];
   const take = async () => { try { await penApi()?.take(); } catch (e) { console.error('ink pen', e); } };
   const fly = (x, y) => penApi()?.move(x, y) ?? Promise.resolve();
@@ -314,7 +323,14 @@
   async function trace(pts, dur, onP) {
     const p = penApi();
     // No pen with the capsule on: the line still draws itself at the same pace.
-    if (!p && R.notch?.enabled) return tween(dur, (u) => onP(ease(u)));
+    if (!p && (R.notch?.enabled || G.self)) return tween(dur, (u) => onP(ease(u)));
+    if (p && p === herPen()) {
+      let at = 0;
+      await p.trace(pts, dur, (u) => { at = u; onP(u); touch(); });
+      // Called away to a step in an app: the rest of the line draws itself.
+      if (at < 1) await tween(dur * (1 - at), (u) => onP(at + (1 - at) * ease(u)));
+      return;
+    }
     if (reduced() || !p?.held) { onP(1); touch(); return; }
     await p.trace(pts, dur, (u) => { onP(u); touch(); });
   }
@@ -2066,7 +2082,7 @@
   const until_ = async (t, gen) => { while (now() < t && gen === G.gen) await sleep(Math.min(100, (t - now()) * 1000)); };
 
   // ---------------------------------------------------------------- the player
-  const G = { gen: 0, q: [], playing: false, held: false, wait: null, ptr: null, idle: [] };
+  const G = { gen: 0, q: [], playing: false, held: false, self: false, wait: null, ptr: null, idle: [] };
   const PEN_FREE = new Set(['sfx', 'copy', 'open', 'handoff']);
   const onScreen = (r) => !!r && r[0] + r[2] > 0 && r[1] + r[3] > 0 && r[0] < W && r[1] < H;
   async function runMark(m, ctx) {
@@ -2151,15 +2167,26 @@
     if (e.deep) for (const b of e.beats ?? []) for (const m of b.marks) if (m.part) deepParts.add(m.part);
     if (e.win) winRect = locRect(e.win);
     if (e.busy?.length) busyRects = e.busy.map(locRect);
+    const here = () => !!R.remiBody?.active;
+    G.self = here();
     for (const ed of e.edits ?? []) { if (gen !== G.gen) return; if (ed.do !== 'clear') { await take(); G.held = true; } await edit(ed); }
     const needsPen = (e.beats ?? []).some((b) => b.marks.some((m) => !PEN_FREE.has(m.kind)));
-    if (needsPen) { await take(); G.held = true; }
+    const onlyMarks = (e.beats ?? []).every((b) => b.marks.every((m) => PEN_FREE.has(m.kind) || SCREEN_MARKS[m.kind]));
+    const hers = needsPen && onlyMarks && (!!herPen() || !!agent()?.hand?.canPoint);
+    if (needsPen && !hers) { herPen()?.release(); await take(); G.held = true; }
     // One voice clock for a whole drawing (its beats arrive one at a time), started again after each click or hover,
     // when the next line is only spoken once its beat is sent.
     const voiced = (e.beats ?? []).some((b) => b.voiced);
     let clock = G.clock?.id === e.id ? G.clock : null;
     if (!clock) { clock = G.clock = { id: e.id, T: null, P: null, before: 0 }; if (voiced) clock.T = await voiceStart(clock); }
     else if (clock.T == null && voiced) clock.T = await voiceStart(clock);
+    // She only comes once the voice has started: until then she would stand there with nothing to point at.
+    if (hers) {
+      if (gen !== G.gen) return;
+      if (!(await point())) { G.self = here(); await take(); }
+      if (gen !== G.gen) { herPen()?.release(); return; }
+      G.held = true;
+    }
     for (const b of e.beats ?? []) { if (gen !== G.gen) return; await runBeat(b, e, clock, gen); }
   }
   async function pump() {
@@ -2175,8 +2202,13 @@
         if (e.last && !G.q.length) {
           await sleep(900);
           // Released even if the capsule came on mid-drawing, so the pen it took never stays out.
-          if (!G.q.length && gen === G.gen) { caption.hide(); if (G.held) { G.held = false; await agent()?.pen?.release(); } }
-        } else if (!G.q.length) caption.hide();
+          if (!G.q.length && gen === G.gen) { caption.hide(); if (G.held) { G.held = false; const her = herPen(); if (her) her.release(); else await agent()?.pen?.release(); } } // she walks home by herself: the next drawing needn't wait for that
+        } else if (!G.q.length) {
+          caption.hide();
+          // More should come. If it never does (the sidecar went away), she doesn't stand there for good.
+          const was = G.n = (G.n ?? 0) + 1;
+          setTimeout(() => { if (was === G.n && !G.playing && !G.q.length && herPen()) { G.held = false; herPen().release(); } }, 30_000);
+        }
       }
     } finally { G.playing = false; if (!G.q.length) for (const f of G.idle.splice(0)) f(); }
   }
@@ -2198,7 +2230,7 @@
   function stop() {
     G.gen++; G.q.length = 0; caption.hide();
     G.wait = null; R.ink.invoke?.('ink_wait', { on: false });
-    if (G.held) { G.held = false; agent()?.pen?.release(); }
+    if (G.held) { G.held = false; (herPen() ?? agent()?.pen)?.release(); }
     for (const f of G.idle.splice(0)) f();
   }
 
@@ -2458,7 +2490,7 @@
   R.ink = {
     send: null, invoke: null,
     // A segment of a drawing from the sidecar: { id, seg, beats, edits, last, win, busy }.
-    play(e) { G.q.push(e); pump(); },
+    play(e) { G.n = (G.n ?? 0) + 1; G.q.push(e); pump(); },
     // { screen: true } clears the screen marks (cards stay); otherwise everything but the reminders card, which
     // { all: true } (Esc) takes too. parts: these go as well (a cancelled request's cards). stop: also ends what's playing.
     clear(e = {}) {

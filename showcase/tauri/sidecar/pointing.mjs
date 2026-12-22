@@ -79,3 +79,7 @@ export function readProblem(read, windowId, turn) {
   if (read.turn !== turn) return `The read_window list: ${OLD_LOOK}`;
   return null;
 }
+
+// Which way a scroll step goes, for the character's hand: one of these fixed words, never text from an app.
+const WAYS = ['up', 'down', 'left', 'right'].flatMap((d) => [d, `${d} to the end`]);
+export const scrollWay = (step) => { const dir = step?.do === 'scroll' ? WAYS.find((w) => w === step.label) : null; return dir ? { dir } : {}; };

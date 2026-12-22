@@ -1073,9 +1073,14 @@
         // False when she can't come (no live model, another look, a drawing going on), and then the above is used.
         body: (s) => bodyStep(s),
         get canBody() { return canBody(); },
+        // She can point things out herself: her model is here, her disc isn't (then it is the pen), and she comes over at all.
+        get canPoint() { return k.look === 'remi' && R.comesOver !== false && !visible() && (hand.body || !pen.held) && !hand.running && !!R.remiBody?.pen && !!R.remiBody.can(); },
         // Whole on the desktop between jobs (remi-body.js stay): while her disc isn't out and no drawing has the pen.
         // With `on` false she goes, unless she is at work: that ends by itself.
-        stay(on) { return !!R.remiBody?.stay?.(on && k.look === 'remi' && !visible() && (hand.body || !pen.held), k.userForm === 'default' ? 236 : 176); },
+        stay(on) {
+          if (k.look !== 'remi' && R.remiBody?.pen?.held) R.remiBody.drop(); // another look was picked while she was drawing
+          return !!R.remiBody?.stay?.(on && k.look === 'remi' && !visible() && (hand.body || !pen.held), k.userForm === 'default' ? 236 : 176);
+        },
         // A new piece of work: hidden during the last one doesn't count any more.
         fresh() { hand.sent = false; },
       },

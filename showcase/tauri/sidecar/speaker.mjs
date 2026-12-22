@@ -180,7 +180,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
   async function checkLocal() {
     const s = await localStatus().catch((e) => ({ ok: false, reason: 'offline', message: e.message }));
     local = s;
-    log('voicestudio_status', { ok: s.ok, reason: s.reason, engine: s.engine });
+    log('voicestudio_status', { ok: s.ok, reason: s.reason, engine: s.engine, ...(s.ok ? {} : { message: s.message }) });
     return s;
   }
   // One throwaway request: a short word whose audio is thrown away and nothing is emitted. Best effort: it never

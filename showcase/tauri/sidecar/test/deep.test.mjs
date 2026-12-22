@@ -40,6 +40,11 @@ assert.equal(made.ink.describe().split(',').filter((s) => /list/.test(s)).length
 events.length = 0;
 await draw.execute({ beats: beats.slice(0, 2) }, { toolCallId: 'plain1' });
 assert.ok(events.every((e) => !('deep' in e)), 'ordinary drawings are unchanged');
+// A drawing that ends early (the next place isn't on the screen) is closed: the pen stayed out for good, waiting for more.
+events.length = 0;
+const early = await draw.execute({ beats: [beats[0], { say: 'And here.', marks: [{ kind: 'ring', at: { text: 'nowhere to be seen' } }] }] }, { toolCallId: 'early1' });
+assert.match(String(early), /Stopped before beat 2/); assert.deepEqual(events.map((e) => [e.seg, e.last, e.beats.length]), [[0, false, 1], [1, true, 0]]);
+events.length = 0; await draw.execute({ beats }, { toolCallId: 'whole1' }); assert.deepEqual(events.map((e) => e.last), [false, false, true], 'closed once');
 // Regression (#143): a reply bubble closed after at most 4.5 s however long it was; it now stays for its reading time.
 const bubble = readFileSync(new URL('../../../roamies/agent.js', import.meta.url), 'utf8');
 assert.match(bubble, /const linger = clamp\(1\.1 \+ bb\.text\.split\(\/\\s\+\/\)\.filter\(Boolean\)\.length \/ 3\.3, 1\.3, 30\);/, 'bubbles stay for their reading time');
