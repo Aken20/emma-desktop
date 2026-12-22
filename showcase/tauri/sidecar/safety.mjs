@@ -129,7 +129,7 @@ export function redactArgs(name, args = {}) {
   const len = (t) => `[${String(t ?? '').length} chars]`;
   // Steps that aren't a list (a model sent them as one string) are logged as their size only: they can hold typed
   // text too, and reading them as a list crashed the request before the tool could say what was wrong.
-  if (name === 'act_in_app') return { ...args, steps: Array.isArray(args.steps) ? args.steps.map((s) => (['type', 'set', 'fill'].includes(s?.do) ? { ...s, text: len(s.text) } : s)) : args.steps == null ? [] : `[${typeof args.steps}, ${len(typeof args.steps === 'string' ? args.steps : JSON.stringify(args.steps)).slice(1)}` };
+  if (name === 'act_in_app' || name === 'fast_act') return { ...args, steps: Array.isArray(args.steps) ? args.steps.map((s) => (['type', 'set', 'fill'].includes(s?.do) ? { ...s, text: len(s.text) } : s)) : args.steps == null ? [] : `[${typeof args.steps}, ${len(typeof args.steps === 'string' ? args.steps : JSON.stringify(args.steps)).slice(1)}` };
   if (name === 'write_file') return { path: args.path, content: len(args.content) };
   // What goes to a connected app, a skill's steps and a job's brief can hold their words too.
   if (name === 'use_connection') return { ...args, args: len(args.args) };

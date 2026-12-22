@@ -277,8 +277,14 @@ On X11 sessions the shortcuts work as on Windows (hold Ctrl+Alt to talk, Ctrl+Al
 
 ## Privacy
 
-AI sign-ins are stored in `~/.gg/auth.json`, shared with GG Coder. Separate Fish Audio and Gemini voice keys
-use the macOS Keychain, Windows DPAPI or your Linux desktop's keyring.
+AI sign-ins are stored in `~/.gg/auth.json`, shared with GG Coder. Separate Fish Audio and Gemini voice keys, and a
+TypeSafe key if you add one, use the macOS Keychain, Windows DPAPI or your Linux desktop's keyring.
+
+**Fast hands** (General page, off by default) makes simple steps in apps quicker by asking TypeSafe's Jev model which
+on-screen control a step means. With it on, the names of the controls in the app being used (list items and tab titles too,
+so email subjects or file names can be among them) and the step being done go to `api.typesafe.ai`, under your own TypeSafe
+key. **Let Jev see the screen** (also off by default) lets it send a picture of that window's area of the screen, which can
+include anything on top of it, when a step can't be placed from the names.
 
 Roamies has no analytics, and nothing is collected by the developer. Your messages, and screenshots when you ask
 about the screen, go to the AI provider you pick. [PRIVACY.md](PRIVACY.md) lists what's sent where.

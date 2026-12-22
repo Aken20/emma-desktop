@@ -23,6 +23,22 @@ key) receives:
 
 **Fish Audio** or **Google** (Gemini), whichever you pick as the voice, receives the text of each reply to speak it, only if spoken replies are on. It uses your own key for that service (for Gemini, the Gemini key you added for the AI is used unless you save a separate one for the voice).
 
+**TypeSafe** (`api.typesafe.ai`) receives nothing unless you turn on **Fast hands** on the General page and save your own TypeSafe key
+there. It is off by default. With it on, when the agent works in an app with its fast steps, TypeSafe's Jev model receives the roles
+and names of the on-screen controls in the window being worked in (up to 128 of them) and the few words that describe the step
+("the search box"). Controls include buttons, links, list items and tab titles, so things like email subjects, file names and
+page titles can be among the names. It never receives what a field holds, and what gets typed is never sent to it.
+
+With **Let Jev see the screen** also on (off by default), whenever Jev can't place a step from the names (the control isn't
+listed, or Jev isn't sure which one it is), it receives a picture of that window's area of the screen. On Windows that is
+normally the window's own drawing, but for a window that can't be captured that way it is whatever is on screen in that
+area, which can include anything on top of the window. When a click found this way needs your Allow, a second picture is
+taken after you answer, to check the spot again.
+
+Your key is sent only to `api.typesafe.ai`, and redirects are refused. Before anything about a window is sent, the window is
+checked against the list of apps Emma never types or clicks in (terminals, password managers): nothing about those is sent.
+Turning Fast hands off, removing the key or turning off "Allow file edits and commands" stops a running task at its next step.
+
 **GitHub** is used to check for and download updates, and to download a skill when you ask Roamies to install one
 (the link you gave, or the page it found for it).
 
@@ -95,7 +111,7 @@ permission states, and your settings. Keys, tokens, email addresses, names, your
 first. Nothing is uploaded: it stays on your computer unless you choose to send it (for example by attaching it to a
 GitHub issue).
 
-Your Fish Audio key, your Gemini voice key and the keys for your connections are kept in the macOS Keychain, encrypted with DPAPI on Windows, or in your desktop's keyring
+Your Fish Audio key, your Gemini voice key, your TypeSafe key and the keys for your connections are kept in the macOS Keychain, encrypted with DPAPI on Windows, or in your desktop's keyring
 (through the Secret Service) on Linux.
 
 You can see what Roamies remembers on the panel's **Memory** page, and remove it with **Forget** or

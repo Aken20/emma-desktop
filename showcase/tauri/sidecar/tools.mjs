@@ -13,9 +13,11 @@ import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWri
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
+import { afterKill, killsOnStop } from './handsstop.mjs';
 import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
+import { createFastAct } from './fasthands.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 
 const HOME = os.homedir();
@@ -172,6 +174,7 @@ const runHands = (args, opts) => {
 // How a helper run ended, and the end of what it wrote on stderr (without its "@" progress lines), for an error.
 const exitOf = (err) => (!err ? 'exit code 0' : typeof err.code === 'number' ? `exit code ${err.code}` : err.signal ? `stopped by ${err.signal}` : String(err.code || err.message || err));
 const lastWords = (stderr) => String(stderr ?? '').split('\n').filter((l) => l.trim() && l[0] !== '@').join('\n').slice(-400).trim();
+const STOPPED = 'Stopped.';
 const STALE_ID = 'The page changed since read_window, so that id is out of date. Call read_window again and use the new ids.';
 // An app named in read_window or act_in_app that isn't open: open it (with the open tool's safety check) and wait
 // up to 6 s for its window. True when it's there. Only plain app names, never paths or links.
@@ -346,7 +349,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, fast = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -380,6 +383,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   }
   async function hands(...args) {
     if (!CAN_RUN) throw new Error('This needs the Roamies app.');
+    // A last argument that is an abort signal is the request's Stop. Once it is set no helper is started; on Windows
+    // it also kills the one that is running (handsstop.mjs says why only there).
+    const signal = args.at(-1) instanceof AbortSignal ? args.pop() : undefined;
+    if (signal?.aborted) throw new Error(STOPPED);
+    const kill = signal && killsOnStop() ? signal : undefined;
+    let lastStep = null, killedAt = 0; // the step the helper last said it began, and when Stop came
+    const onStop = () => { killedAt = Date.now(); };
+    kill?.addEventListener('abort', onStop, { once: true });
     // Acting in an app may take the real cursor: meanwhile clicks go through the overlay, even where the Sidekick or
     // its bubble sits on the spot being clicked. Window commands move or focus things too; the read-only ones don't.
     const wmAction = args[0] === 'wm' ? (() => { try { return JSON.parse(args[1]).action; } catch { return null; } })() : null;
@@ -390,11 +401,18 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (line[0] !== '@') return;
       let ev;
       try { ev = JSON.parse(line.slice(1)); } catch { return; }
+      if (ev.ev === 'step') lastStep = { do: ev.do, at: Date.now() };
       if (ev.ev === 'borrow') ui({ kind: 'hands', borrow: true });
       else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}) } });
     } : undefined;
     let r;
-    try { r = await runHands(args, { timeout: 120_000, onLine }); } finally { if (acting) ui({ kind: 'hands', on: false }); }
+    try { r = await runHands(args, { timeout: 120_000, onLine, ...(kill ? { signal: kill } : {}) }); } finally { kill?.removeEventListener('abort', onStop); if (acting) ui({ kind: 'hands', on: false }); }
+    if (kill?.aborted) {
+      // Killed mid-run. A click that was under way may have left the mouse button held: let it go where that is
+      // certain, else say so (handsstop.mjs).
+      const { held } = acting ? await afterKill({ fake: HANDS.endsWith('.mjs'), last: lastStep, killedAt }) : { held: false };
+      throw Object.assign(new Error(held ? `${STOPPED} A click was under way, so a mouse button may be held: clicking once clears it.` : STOPPED), { held });
+    }
     // The helper always ends with a line of JSON, its failures too. Without one it crashed or never started (#238:
     // Python failing to load in the AppImage): that's a failure, never an empty answer that reads as "Done.".
     let res = null;
@@ -406,7 +424,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         if (Date.now() - axNudged > 60_000) { axNudged = Date.now(); openUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); }
         throw new Error('Accessibility is off for Roamies, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Roamies there, then ask again. Tell the user exactly that, briefly.');
       }
-      throw new Error(res.error || 'That did not work.');
+      // done: what the helper finished before the step that failed (fast_act reports it).
+      throw Object.assign(new Error(res.error || 'That did not work.'), { done: res.done });
     }
     return res;
   }
@@ -1036,7 +1055,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // macOS and Windows ids are numbers; Linux (Hyprland) ids are hex strings. Keep each helper's shape.
           const winId = t.startsWith('window:') ? t.slice(7) : '';
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: /^\d+$/.test(winId) ? Number(winId) : winId } : { app: t }) };
-          const act = () => hands('act', JSON.stringify(plan));
+          const act = () => hands('act', JSON.stringify(plan), ...(ctx?.signal ? [ctx.signal] : []));
           let res;
           try {
             try { res = await act(); }
@@ -1065,6 +1084,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
         },
       },
+      // Fast hands (fasthands.mjs): only when the app passes its settings; offered to the model only while it is on.
+      ...(fast ? [createFastAct({ fast, hands, confirm, allowActions, actionsOff, launch: (name) => launchApp(name, hands), changesScreen: agentChangesScreen, userName })] : []),
     ] : []),
     {
       name: 'draw',

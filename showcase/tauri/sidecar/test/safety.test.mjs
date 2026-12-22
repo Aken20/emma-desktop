@@ -211,6 +211,10 @@ console.log('safety tests: passed');
   assert.deepEqual(redactArgs('act_in_app', { target: 'Safari', steps: '[{"do":"type","text":"hunter2"}]' }), { target: 'Safari', steps: '[string, 32 chars]' }, 'steps as a string: its size only, never what was typed');
   assert.deepEqual(redactArgs('act_in_app', { steps: { do: 'type', text: 'hunter2' } }).steps, '[object, 30 chars]');
   assert.deepEqual(redactArgs('act_in_app', { target: 'Safari' }).steps, [], 'no steps at all');
+  // fast_act (Fast hands) takes the same kind of steps: what it types is logged as its length too.
+  assert.deepEqual(redactArgs('fast_act', { target: 'Chrome', steps: [{ do: 'click', target: 'the search box' }, { do: 'type', text: '10 lofi beats' }, { do: 'key', key: 'enter' }] }),
+    { target: 'Chrome', steps: [{ do: 'click', target: 'the search box' }, { do: 'type', text: '[13 chars]' }, { do: 'key', key: 'enter' }] });
+  assert.deepEqual(redactArgs('fast_act', { target: 'Chrome', steps: '[{"do":"type","text":"hunter2"}]' }).steps, '[string, 32 chars]');
   assert.deepEqual(redactArgs('act_in_app', { steps: [null, { do: 'type', text: 'abc' }] }).steps, [null, { do: 'type', text: '[3 chars]' }], 'a step that is not an object is left as it is');
   console.log('log redaction tests: passed');
 }

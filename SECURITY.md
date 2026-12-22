@@ -24,6 +24,10 @@ You'll get an acknowledgement within 7 days. Once a fix ships, the advisory will
 
 - the agent sidecar and its tools: file access, commands, screenshots, app control
 - the safety switches for writing files and running commands
+- Fast hands (`fasthands.mjs`, `jev.mjs`): what it sends to `api.typesafe.ai` and when (control names, and with its picture
+  switch on a picture of a window's area of the screen whenever a step can't be placed from the names), the check that keeps
+  hands-off apps from being sent, its Allow questions, and Stop ending a running helper (the helper is killed on Windows
+  only; elsewhere Stop takes effect between helper calls). It is off by default; [PRIVACY.md](PRIVACY.md) lists what it sends
 - the Tauri shell and its commands
 - the macOS helpers (voice and hands)
 - memory, settings and session files in `~/Roamies/Data/`

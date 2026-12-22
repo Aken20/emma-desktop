@@ -1177,6 +1177,17 @@
         state.recentActivity != null ? toggle('Recent activity', 'Show history on Home until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
         state.learnSkills != null ? toggle('Learn skills', 'Save steps from successful long tasks.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
       ),
+      // Fast hands (the sidecar's fasthands.mjs): off by default. Each switch says what leaves this computer.
+      state.fast ? group('Fast hands', 'Quicker clicks in apps, with TypeSafe’s Jev.', null,
+        toggle('Fast hands', state.fast.on && !state.fast.key ? 'Add a TypeSafe key below to use it.' : !state.actions && state.fast.on ? 'Needs “Allow file edits and commands”.'
+          : 'Sends the names of on-screen controls in the app being used (buttons, links, list items, tab titles) and the step being done to TypeSafe.', state.fast.on, () => act('fasthands'), 'fasthands'),
+        state.fast.on ? toggle('Let Jev see the screen', 'When Jev can’t place a step from the names, sends TypeSafe a picture of that window’s area of the screen, which can include anything on top of it.', state.fast.sight, () => act('fastsight'), 'fastsight') : null,
+        el('div', { className: 'setting' },
+          el('span', {}, 'TypeSafe key', el('small', { textContent: state.fast.key ? 'Saved. Sent only to api.typesafe.ai.' : 'Needed for Fast hands. Sent only to api.typesafe.ai.' })),
+          el('span', { className: 'row-btns' },
+            link(ui.key === 'typesafe' ? 'Cancel' : state.fast.key ? 'Change' : 'Add', () => toggleKey('typesafe'), { k: 'addkey:typesafe', aria: state.fast.key ? 'Change the TypeSafe key' : 'Add a TypeSafe key' }),
+            state.fast.key && ui.key !== 'typesafe' ? armed('Remove', 'Confirm', 'typesafekey-remove', 'typesafekey_remove', 'Remove the TypeSafe key') : null)),
+        keyForm('typesafe', 'TypeSafe', (key) => send({ type: 'panel_typesafekey', key }))) : null,
       state.sync ? group('Memory sync', null, null,
         el('div', { className: 'setting' },
           el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory across devices.' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
@@ -1550,7 +1561,7 @@
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Roamies', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
-      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
+      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, fast: { on: false, sight: false, key: false }, login: { on: true },
       update: { available: new URLSearchParams(location.search).has('update') && new URLSearchParams(location.search).get('update') !== 'failed' ? '0.9.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };

@@ -40,6 +40,7 @@ assert.ok(!jobKinds('what is an agent?').includes('agents'));
 // Tools that mean a job is under way
 assert.equal(kindOfTool('run_command'), 'code');
 assert.equal(kindOfTool('act_in_app'), 'computer');
+assert.equal(kindOfTool('fast_act'), 'computer');
 assert.equal(kindOfTool('web_search'), 'web');
 assert.equal(kindOfTool('remember_commitment'), null);
 

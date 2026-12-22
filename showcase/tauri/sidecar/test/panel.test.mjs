@@ -233,6 +233,33 @@ console.log('panel: typed submission, drafts, navigation and live updates passed
   assert.ok(!$('#key-models-box'));
 }
 
+// Fast hands on the General page: off by default, each switch says what goes to TypeSafe, and the picture switch
+// only shows once Fast hands is on.
+{
+  $('#nav-general').click();
+  const row = (k) => $(`#pane-general [data-k="${k}"]`);
+  const hint = (k) => $(`#lbl-${k} small`)?.textContent ?? '';
+  refresh({ fast: null });
+  assert.equal(row('fasthands'), null, 'no hands helper: nothing to switch on');
+  refresh({ fast: { on: false, sight: false, key: false } });
+  assert.equal(row('fasthands').getAttribute('aria-checked'), 'false');
+  assert.match(hint('fasthands'), /names of on-screen controls.*list items.*tab titles.*step.*TypeSafe/);
+  assert.equal(row('fastsight'), null, 'the picture switch waits for Fast hands');
+  assert.match($('#pane-general').textContent, /TypeSafe key.*Needed for Fast hands/);
+  assert.equal(row('addkey:typesafe').textContent, 'Add');
+  assert.equal(row('typesafekey-remove'), null);
+  refresh({ fast: { on: true, sight: false, key: true } });
+  assert.equal(row('fasthands').getAttribute('aria-checked'), 'true');
+  assert.equal(row('fastsight').getAttribute('aria-checked'), 'false');
+  assert.match(hint('fastsight'), /can’t place a step from the names.*TypeSafe.*picture of that window’s area of the screen.*anything on top of it/);
+  assert.equal(row('addkey:typesafe').textContent, 'Change');
+  assert.ok(row('typesafekey-remove'));
+  row('addkey:typesafe').click();
+  const field = $('#key-typesafe');
+  assert.equal(field.type, 'password', 'the key is typed masked');
+  assert.equal(field.closest('.keyform').hidden, false);
+  $('#nav-home').click();
+}
 {
   const update = read('../sidekick.mjs').match(/async function setServerModels\([\s\S]*?\n}/)[0];
   const running = Promise.withResolvers(), agent = {}, server = { id: 'box', custom: true, models: ['old'] };
