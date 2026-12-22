@@ -12,7 +12,7 @@
 <div class="drag" id="drag" aria-hidden="true"></div>
 <div class="shell">
   <!-- Her side of the window: she stands here (the canvas below draws her over it). -->
-  <aside class="stage" aria-hidden="true"></aside>
+  <aside class="stage" id="stage" aria-hidden="true"><div class="hero" id="hero" hidden></div></aside>
 
   <main class="panel">
     <header class="top">
@@ -31,7 +31,7 @@
       </div>
       <div class="px keyrow">
         <div class="kline stack">
-          <div><h2 id="size-h">My size on screen</h2><p>Cursor is a little pointer.</p></div>
+          <div><h2 id="size-h">My size on screen</h2></div>
           <div class="chords sizes" id="sizes" role="radiogroup" aria-labelledby="size-h"></div>
         </div>
       </div>
@@ -236,6 +236,7 @@
 <script src="../roamies/voice-out.js"></script>
 <script src="../roamies/jarvis.js"></script>
 <script src="../roamies/people.js"></script>
+<script src="../roamies/remi.js"></script>
 <script src="../roamies/10-dither.js"></script>
 <script src="onboarding.js"></script>
 </body>

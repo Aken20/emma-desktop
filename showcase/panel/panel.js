@@ -264,6 +264,7 @@
     else delete $('head-model').dataset.tip;
     updateButton();
     react();
+    showPortrait();
     // The sidebar marks a page that needs you: no account to answer with.
     mark('model', s.state === 'off' ? 'not signed in' : null);
   }
@@ -395,6 +396,24 @@
       avatar.act('hype'); quip(`Emma ${state.update.available} is here!`);
     }
     seen.look = state.look; seen.update = state.update.available;
+  }
+
+  // Emma herself (the look 'remi') is a picture in the portrait, not a canvas: relaxed when all is well, attentive
+  // while she works, sad with no account to answer with, glad for a moment when there's an update or she's just
+  // been picked. The other looks keep the live canvas.
+  let portrait = null, gladUntil = 0, gladTimer = 0;
+  const portraitSeen = { look: null, update: null };
+  function showPortrait() {
+    const box = $('portrait-pic'), on = state.look === 'remi' && !!window.Roamie?.remi;
+    box.hidden = !on; $('avatar').hidden = on;
+    if (!on) { portraitSeen.look = state.look; return; }
+    portrait ??= window.Roamie.remi.portrait(box, { kind: 'hero', blink: !REDUCED.matches });
+    if ((portraitSeen.look && portraitSeen.look !== 'remi') || (state.update.available && state.update.available !== portraitSeen.update)) gladUntil = Date.now() + 3000;
+    portraitSeen.look = 'remi'; portraitSeen.update = state.update.available;
+    const glad = Date.now() < gladUntil;
+    portrait.show(glad ? 'happy' : state.status.state === 'off' ? 'sad' : state.busy ? 'neutral' : 'relaxed');
+    clearTimeout(gladTimer);
+    if (glad) gladTimer = setTimeout(() => state && showPortrait(), gladUntil - Date.now() + 30);
   }
 
   // ---------------------------------------------------------------- Home
@@ -860,7 +879,7 @@
     const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
     return [head, tabPanel('look-panel', t, t === 'look'
-      ? group(`Look: ${state.name}`, 'Each look has its own voice.', null, lookTiles())
+      ? group(`Look: ${state.looks.find(([id]) => id === state.look)?.[1] ?? state.name}`, 'Each look has its own voice.', null, lookTiles())
       : group('Size on screen', null, null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
@@ -1606,7 +1625,7 @@
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: 'Requires login.' },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
-      name: 'Emma', look: 'classic', looks: [['classic', 'Emma'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
+      name: 'Emma', look: q.get('look') || 'remi', looks: [['remi', 'Emma'], ['classic', 'Blob'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?fishlong: long replies go on in S2.1 Pro (#222).
@@ -1733,7 +1752,7 @@
       if (gone) { const v = id.match(gone[0])[1]; s[gone[1]] = s[gone[1]].filter((x) => !gone[2](x, v)); setTimeout(() => window.__panel({ kind: 'state', state: s }), Number(q.get('lag') ?? 120)); }
       if (id.startsWith('mcp:trust:')) { const [, , name, mode] = id.split(':'); s.connections = s.connections.map((x) => (x.name === name ? { ...x, trust: mode } : x)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'mcp:trustall') { s.trustAll = !s.trustAll; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
-      if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.look === 'classic' ? 'Emma' : s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       return null;
     };
   }

@@ -7,9 +7,12 @@ import { DEFAULT_VOICE } from '../fish.mjs';
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 const side = src('../sidekick.mjs'), guide = src('../../../onboarding/onboarding.js');
 const looks = [...side.slice(side.indexOf('const LOOKS = ['), side.indexOf('];', side.indexOf('const LOOKS = ['))).matchAll(/\['(\w+)', '([^']+)', (DEFAULT_VOICE|'(\w+)')\]/g)];
-assert.deepEqual(looks.map((m) => m[1]), ['classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita']);
+// Emma herself ('remi') comes first and is what a new install gets; the blob she was keeps its id and is labelled Blob.
+assert.deepEqual(looks.map((m) => [m[1], m[2]]).slice(0, 2), [['remi', 'Emma'], ['classic', 'Blob']]);
+assert.deepEqual(looks.map((m) => m[1]), ['remi', 'classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita']);
 const voices = Object.fromEntries(looks.map((m) => [m[1], m[4] ?? null]));
-assert.equal(voices.classic, null, 'Emma uses DEFAULT_VOICE');
+assert.equal(voices.classic, null, 'the blob uses DEFAULT_VOICE');
+assert.equal(voices.remi, null, 'and so does Emma, until her own voice is chosen');
 assert.equal(DEFAULT_VOICE, '2680da81de8348a68e1f4dbaa79272f1');
 assert.equal(voices.jarvis, 'e13fa398a7f445a685316a3de6089ce7');
 // Regression: Roamie spoke with JARVIS's voice (the default was JARVIS's ID).
@@ -143,7 +146,7 @@ assert.match(side, /const id = raw == null \? null : fishVoiceId\(raw\);/);
   class Path2D {
     constructor(d) { assert.doesNotMatch(d, /NaN|Infinity|undefined/); this.d = d; }
   }
-  for (const file of ['people', 'jarvis']) new Function('window', 'Path2D', src(`../../../roamies/${file}.js`))({ Roamie: R }, Path2D);
+  for (const file of ['people', 'jarvis', 'remi']) new Function('window', 'Path2D', src(`../../../roamies/${file}.js`))({ Roamie: R }, Path2D);
   const art = { ...R.people, classic: R.classic, jarvis: R.jarvis };
   for (const size of [88, 44, 26]) {
     const portraits = new Set();

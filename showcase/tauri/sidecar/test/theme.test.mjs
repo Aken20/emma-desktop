@@ -98,7 +98,7 @@ assert.equal(G.RADIUS, T.radius.card);
 assert.deepEqual([...G.DATA], [...T.data]);
 // The old characters keep their own light, apart from the surfaces' palette.
 assert.equal(G.LED.ACC, '#78ffe2');
-assert.match(read('roamies/10-dither.js'), /g = Roamie\.glass\.LED;/);
+assert.match(read('roamies/10-dither.js'), /g = drawn\(look\)\?\.hands \?\? Roamie\.glass\.LED;/);
 const glassSrc = read('roamies/glass.js').replace(/const LED = \{[^}]*\};/, '');
 assert.deepEqual(glassSrc.match(/#[0-9a-fA-F]{6}\b/g) ?? [], [], 'glass.js names no colour of its own');
 

@@ -352,6 +352,41 @@ fn set_hot(window: WebviewWindow, hot: bool) {
     not_covering(&window);
 }
 
+/// The largest character model handed to the page. A VRM is tens of megabytes; this keeps a wrong path from
+/// pulling something huge into the page.
+const CHARACTER_MODEL_MAX: u64 = 200 * 1024 * 1024;
+
+/// Where Emma's character model is: the full path in settings.json (`characterModel`) when one is set there, else
+/// ~/Emma/Character/remi.vrm. Only a full path to a .vrm file is accepted, so the setting can't point this at any
+/// other kind of file.
+fn character_model_path(home: &std::path::Path, settings: Option<&str>) -> Option<PathBuf> {
+    let set = settings
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.get("characterModel").and_then(|p| p.as_str()).map(str::trim).filter(|p| !p.is_empty()).map(PathBuf::from));
+    let path = set.unwrap_or_else(|| home.join("Emma").join("Character").join("remi.vrm"));
+    let is_vrm = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("vrm"));
+    (path.is_absolute() && is_vrm).then_some(path)
+}
+
+/// Emma's character model, for the overlay to draw her live (roamies/remi-live.js). This is the one file the page
+/// can get from the disk and the page names nothing: the path comes from the settings (character_model_path), it
+/// must be a regular .vrm file under CHARACTER_MODEL_MAX, and only an overlay window may ask. Any refusal is an
+/// error, and the page then shows her still pictures instead.
+#[tauri::command]
+async fn character_model(window: WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    if !is_overlay(window.label()) {
+        return Err("not available in this window".into());
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or_else(|| "no home folder".to_string())?;
+    let settings = std::fs::read_to_string(home.join("Emma").join("Data").join("settings.json")).ok();
+    let path = character_model_path(&home, settings.as_deref()).ok_or_else(|| "the character model must be a full path to a .vrm file".to_string())?;
+    let meta = std::fs::metadata(&path).map_err(|_| "no character model on this computer".to_string())?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > CHARACTER_MODEL_MAX {
+        return Err("the character model is not a file of a usable size".into());
+    }
+    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|_| "the character model could not be read".to_string())
+}
+
 /// Linux: the parts of this overlay that take clicks, as [x, y, w, h, …] in CSS px (host.js). Everything else
 /// passes through to whatever is below.
 #[tauri::command]
@@ -2240,7 +2275,7 @@ fn main() {
         .manage(TalkChord(Mutex::new(vec!["control".into(), "option".into()])))
         .manage(VoiceModel(Mutex::new(None)))
         .manage(PermGuide(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
+        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, character_model, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
         .on_menu_event(|app, e| match e.id.as_ref() {
             "quit" => app.exit(0),
             "restart" => spawn_sidecar(app),
@@ -2389,6 +2424,25 @@ mod tests {
         rotate_log(&log);
         assert_eq!(std::fs::read(&old).unwrap()[0], b'y', "the newer one replaces the older .old");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_character_model_is_the_one_vrm_file_the_settings_name() {
+        use super::character_model_path;
+        let home = if cfg!(windows) { std::path::PathBuf::from("C:\\Users\\ada") } else { std::path::PathBuf::from("/home/ada") };
+        let default = home.join("Emma").join("Character").join("remi.vrm");
+        assert_eq!(character_model_path(&home, None), Some(default.clone()), "no settings: the default place");
+        assert_eq!(character_model_path(&home, Some("{}")), Some(default.clone()));
+        assert_eq!(character_model_path(&home, Some(r#"{"characterModel":"  "}"#)), Some(default.clone()), "empty means the default");
+        assert_eq!(character_model_path(&home, Some("not json")), Some(default.clone()), "unreadable settings: the default");
+        let other = home.join("Models").join("Her.VRM");
+        let set = serde_json::json!({ "characterModel": other.to_str().unwrap() }).to_string();
+        assert_eq!(character_model_path(&home, Some(&set)), Some(other), "a full path to a .vrm, any case");
+        // Never any other kind of file, and never a path relative to wherever the app runs.
+        for bad in [home.join(".ssh").join("id_rsa"), home.join("Emma").join("Data").join("settings.json"), home.join("model.vrm.txt"), std::path::PathBuf::from("remi.vrm"), std::path::PathBuf::from("../remi.vrm")] {
+            let set = serde_json::json!({ "characterModel": bad.to_str().unwrap() }).to_string();
+            assert_eq!(character_model_path(&home, Some(&set)), None, "{}", bad.display());
+        }
     }
 
     #[test]

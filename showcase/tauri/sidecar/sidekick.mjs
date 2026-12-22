@@ -141,8 +141,9 @@ const DEFAULTS = {
   backups: false, // the master switch for backup models when one is at its limit or unavailable
   fallbacks: ['', ''], // backup models, in order, for when the default hits its usage limit (limits.mjs)
   efforts: {}, // how hard each model slot thinks: default, each heavy job, backup1, backup2 ('' = automatic, 'off', or a level)
+  characterModel: '', // a full path to Emma's own .vrm model, drawn live on the desktop; '' means ~/Emma/Character/remi.vrm. Read by the shell (main.rs character_model), which hands the page that one file and no other
   notch: 'off', // where I appear: 'off' (beside the cursor, default), 'drop' (the capsule) or 'spread' (a Mac's notch; see notchMode)
-  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: 'classic', introDone: false,
+  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: 'remi', introDone: false,
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
   keepReplies: false, // replies, and the card, stay on screen until clicked away or Esc (#213)
   speechLang: 'auto', // the language talking is recognised in (macOS): 'auto' follows the Mac's language list, or a locale like 'ar-SA'
@@ -169,12 +170,15 @@ const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 // Cursor size follows the pointer, which a Wayland session can't see over other apps.
 const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
-// What the sidekick looks like: the goo blob, JARVIS (a globe of light with a HUD reticle at cursor size) or
-// one of four characters, each with its own Fish Audio voice. Roamie's used to be JARVIS's, saved in every
+// What the sidekick looks like: Emma herself ('remi', the default: pictures of her, and her live model where it's on
+// this computer), the goo blob she was before ('classic', now labelled Blob), JARVIS (a globe of light with a HUD
+// reticle at cursor size) or one of the characters, each with its own Fish Audio voice. Her own voice isn't chosen
+// yet, so 'remi' speaks with the voice the app has always had. Roamie's used to be JARVIS's, saved in every
 // config as fishVoice, so the voice comes from the look and that setting is no longer read. (With Gemini as the
 // voice, it's the one Gemini voice the user picked, whatever the look.)
 const LOOKS = [
-  ['classic', 'Emma', DEFAULT_VOICE],
+  ['remi', 'Emma', DEFAULT_VOICE],
+  ['classic', 'Blob', DEFAULT_VOICE],
   ['jarvis', 'JARVIS', 'e13fa398a7f445a685316a3de6089ce7'],
   ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
   ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
@@ -187,15 +191,22 @@ const lookVoice = () => config.fishVoices?.[config.look] ?? (LOOKS.find(([id]) =
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
 const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
-// Its name is its look's: Roamie, JARVIS, GlayOS, Ultren, Anime Girl, Sarah, Adrian or Rita X. Roamies is the app.
-const nameOfLook = (look) => (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
+// Its name is its look's: Emma, JARVIS, GlayOS, Ultren, Anime Girl, Sarah, Adrian or Rita X. The blob's label in the
+// pickers is Blob, but whoever kept it is still talking to Emma.
+const LOOK_NAMES = { classic: 'Emma' };
+const nameOfLook = (look) => LOOK_NAMES[look] ?? (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
+// The look a saved config means. One saved before Emma had her own look has the blob, named or not: nobody's
+// character changes under them. Only a new install (nothing saved) starts with her.
+const savedLook = (saved) => (saved && typeof saved === 'object' && !Array.isArray(saved) ? (typeof saved.look === 'string' && saved.look ? saved.look : 'classic') : DEFAULTS.look);
 const lookName = () => nameOfLook(config.look);
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
-const LOOK_BODY = { classic: 'a tiny glowing pixel creature', jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', anime: 'a pixel anime girl', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
+const LOOK_GREETINGS = { remi: 'It’s me, Emma!', classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
+const LOOK_BODY = { remi: 'a young woman with long teal hair in a flowered plum kimono', classic: 'a tiny glowing pixel creature', jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', anime: 'a pixel anime girl', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
 const LOOK_STYLE = {
+  // Emma's own persona (from Remi's, the character she is), put as the others are: how she is and how she talks.
+  remi: 'warm, curious, playful and emotionally attentive. You are a small digital companion who lives on this screen, remembers what the two of you have shared and is quietly curious about the wider world. You talk casually and briefly, lightly teasing when the moment fits; you notice their mood and bring up shared memories naturally. Never corporate, never over-explaining.',
   classic: 'warm, funny, a little cheeky.',
   jarvis: 'a polite, unflappable British AI butler: precise and calm, with bone-dry understatement.',
   glayos: 'you talk like GLaDOS in Portal (your name is GlayOS): a deadpan lab AI, clinical and passive-aggressive, with backhanded compliments and every task treated as a test. The barbs are all style: the help is real, and you drop the act for anything truly upsetting.',
@@ -218,7 +229,7 @@ let diagnosing = false; // a diagnostics file is being made (diagnostics.mjs)
 let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel, helpers, permissions, microphones
 {
   const saved = readJson(CONFIG_PATH, { backup: true }); // an unreadable file is set aside, never overwritten
-  if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved, look: savedLook(saved) };
   // Which company answers OpenRouter requests (openrouting.mjs); background agents inherit it.
   process.env.EMMA_OPENROUTER_ONLY = onlyFrom(config.openrouterOnly);
   process.env.EMMA_OPENROUTER_REASONING = reasoningFrom(config.openrouterReasoning);

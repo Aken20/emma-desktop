@@ -166,8 +166,10 @@ for (const s of [400, 401, 403]) assert.deepEqual(await geminiAccount('k', { fet
 assert.deepEqual(await geminiAccount('k', { fetchImpl: fake(503) }), { ok: false, reason: 'network' });
 assert.deepEqual(await geminiAccount('k', { fetchImpl: async () => { throw new Error('offline'); } }), { ok: false, reason: 'network' });
 
-// Each look has its own Gemini voice, one of Gemini's, and no two looks share one.
-assert.deepEqual(Object.keys(GEMINI_LOOK_VOICES), ['classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita'], 'the same looks as sidekick.mjs LOOKS');
+// Each look has its own Gemini voice, one of Gemini's, and no two looks share one. (Emma herself, 'remi', keeps the
+// voice the app has had, the blob's, until hers is chosen.)
+assert.equal(GEMINI_LOOK_VOICES.remi, GEMINI_LOOK_VOICES.classic);
+assert.deepEqual(Object.keys(GEMINI_LOOK_VOICES), ['remi', 'classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita'], 'the same looks as sidekick.mjs LOOKS');
 for (const v of Object.values(GEMINI_LOOK_VOICES)) assert.ok(GEMINI_VOICES.some((x) => x.id === v), `${v} is a Gemini voice`);
 assert.equal(new Set(Object.values(GEMINI_LOOK_VOICES)).size, 8);
 console.log('gemini tests passed');

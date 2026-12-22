@@ -38,7 +38,19 @@
     wait: () => (t) => ({ arms: 0.7, tl: [-0.45, 0.95 + Math.sin(t * 2.2) * 0.03], tr: [0.45, 0.95 - Math.sin(t * 2.2) * 0.03], mouth: 'flat' }),
   };
   const ACT_SECS = { hype: 2.8, upset: 3.4, wave: 3.1, remind: 3.1, motivate: 3.1 };
+  // Emma herself (the look 'remi') is a large picture on the left, not the canvas character: the canvas keeps its
+  // place and its timing (the steps aim and wait on it) but isn't drawn, and what she says sits over her head.
+  const HERO_FEEL = { wave: 'happy', hype: 'happy', motivate: 'happy', upset: 'sad', remind: 'surprised' };
+  let hero = null, heroOn = false, heroTimer = 0;
+  function heroSync(lookNow) {
+    heroOn = lookNow === 'remi' && !!Roamie.remi;
+    $('hero').hidden = !heroOn;
+    if (!heroOn) return;
+    hero ??= Roamie.remi.portrait($('hero'), { kind: 'hero', blink: !reduced.matches });
+    hero.show('relaxed');
+  }
   function act(name) {
+    if (heroOn && hero) { hero.show(HERO_FEEL[name] ?? 'happy'); clearTimeout(heroTimer); heroTimer = setTimeout(() => hero.show('relaxed'), (ACT_SECS[name] ?? 3) * 1000); }
     if (!K) return;
     K.startAct(name);
     actUntil = clock + (ACT_SECS[name] ?? 3) + (sidekick.hidden ? 0.8 : 0);
@@ -84,7 +96,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.save(); sidekick.draw(ctx, env); ctx.restore();
+    if (!heroOn) { ctx.save(); sidekick.draw(ctx, env); ctx.restore(); }
     if (quipText) {
       if (quipShown < quipText.length) {
         const before = Math.floor(quipShown);
@@ -97,9 +109,9 @@
       }
       if (clock > quipUntil) { quipEl.classList.remove('on'); if (clock > quipUntil + 0.3) quipText = ''; }
       // Bubble sits just above the head; the stepped tail hangs from it, pointing at the Sidekick.
-      const qx = clamp(m.x, 125, W - 125), qy = m.y - (K?.R ?? 50) * 1.45 - 6;
+      const qx = heroOn ? HOME.x : clamp(m.x, 125, W - 125), qy = heroOn ? H - 372 : m.y - (K?.R ?? 50) * 1.45 - 6;
       quipEl.style.left = `${qx}px`; quipEl.style.top = `${qy}px`;
-      tailEl.style.left = `${clamp(m.x, qx - 100, qx + 100)}px`; tailEl.style.top = `${qy - 0.5}px`;
+      tailEl.style.left = `${heroOn ? qx : clamp(m.x, qx - 100, qx + 100)}px`; tailEl.style.top = `${qy - 0.5}px`;
     }
     voice.drawMeter(dt);
     penDemo.draw(dt);
@@ -1162,9 +1174,11 @@
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['classic', 'Emma'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Default', null, 44], ['small', 'Small', null, 28], ['cursor', 'Cursor', null, 18]];
-  const LOOK_QUIPS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
-  const sizeDisc = (px) => { const d = el('span', { className: 'av', ariaHidden: 'true' }); d.style.setProperty('--s', `${px}px`); d.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 9.500v1.500M16 9.500v1.500M8 15c1.200 1.400 2.500 2 4 2s2.800-.6 4-2"/></svg>'; return d; };
+  const LOOKS = [['remi', 'Emma'], ['classic', 'Blob'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Default', 'Easy to see', 40], ['small', 'Small', 'Out of the way', 28], ['cursor', 'Cursor', 'A little pointer', 18]];
+  const LOOK_QUIPS = { remi: 'It’s me, Emma!', classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
+  const sizeDisc = (px) => { const d = el('span', { className: 'av', ariaHidden: 'true' }); d.style.setProperty('--s', `${px}px`); if (heroOn) d.append(Object.assign(document.createElement('img'), { src: Roamie.remi.url('face', 'neutral-open'), alt: '' })); else d.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 9.500v1.500M16 9.500v1.500M8 15c1.200 1.400 2.500 2 4 2s2.800-.6 4-2"/></svg>'; return d; };
+  // The blob's label is Blob, but it still introduces itself as Emma.
+  const NAMES = { classic: 'Emma' };
   const look = {
     radios(id, list, value, pickIt) {
       $(id).replaceChildren(...list.map(([v, label, note, px]) => {
@@ -1177,8 +1191,9 @@
       }));
     },
     render() {
-      $('h-0').textContent = `Hi, I'm ${(LOOKS.find(([v]) => v === (state?.look ?? 'classic')) ?? LOOKS[0])[1]}.`;
-      look.radios('looks', LOOKS, state?.look ?? 'classic', (v) => { state.look = v; sidekick.setLook?.(v); send({ type: 'ob_look', look: v }); quip(LOOK_QUIPS[v]); look.render(); });
+      heroSync(state?.look);
+      $('h-0').textContent = `Hi, I'm ${NAMES[state?.look] ?? (LOOKS.find(([v]) => v === state?.look) ?? LOOKS[0])[1]}.`;
+      look.radios('looks', LOOKS, state?.look ?? LOOKS[0][0], (v) => { state.look = v; sidekick.setLook?.(v); send({ type: 'ob_look', look: v }); quip(LOOK_QUIPS[v]); look.render(); });
       look.radios('sizes', SIZES, state?.size ?? 'default', (v) => { state.size = v; sidekick.setForm?.(v); send({ type: 'ob_size', size: v }); quip(SIZE_QUIPS[v]); look.render(); });
     },
   };
@@ -1284,6 +1299,7 @@
         $('lite-switch').setAttribute('aria-checked', String(!!msg.lite));
         if (Roamie.sfx) Roamie.sfx.enabled = msg.sound !== false;
         if (first) { sidekick.setLook?.(msg.look); sidekick.setForm?.(msg.size); }
+        heroSync(msg.look);
         if (at('welcome')) look.render();
         if (first) go(MODE === 'chat' ? 0 : clamp(msg.step | 0, 0, STEPS.length - 1));
         else { if (at('perms')) perms.render(); if (at('ai')) ai.render(); if (at('voice')) replies.render(); if (at('keys')) keys.render(); }
@@ -1337,7 +1353,7 @@
     const sys = win ? { type: 'perms', mic: q.get('blocked') === '1' ? 'denied' : 'granted', input: true } : { type: 'perms', mic: pre, speech: old ? pre : 'granted', speechNeeded: old, screen: pre, accessibility: pre };
     const st = {
       // &filesAsked=1: Allow was tapped for the folders in an earlier run. &replies=voice&fish=1: voice already on.
-      kind: 'state', platform: q.get('platform') || 'darwin', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'classic', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
+      kind: 'state', platform: q.get('platform') || 'darwin', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'remi', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
       // &tts=gemini&gemini=1: Gemini as the voice, its key saved.
       replies: q.get('replies') === 'voice' ? 'voice' : 'text', fishKey: q.get('fish') === '1',
       bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Emma 0.1.33.AppImage' --${k}`])) : null,

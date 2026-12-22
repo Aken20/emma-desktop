@@ -40,6 +40,8 @@ html, body { background: transparent; }
   background: radial-gradient(circle at 50% 30%, var(--glow), var(--surface) 80%);
 }
 .avatar { position: absolute; left: 50%; bottom: 0; width: 186px; height: 168px; transform: translateX(-50%); }
+.portrait-pic { position: absolute; inset: 0; }
+.portrait-pic .emma-pic { left: 50%; top: 6px; width: 196px; height: 196px; transform: translateX(-50%); }
 /* How she's doing, on her picture. It wraps rather than cutting a long status short. */
 #now {
   position: absolute; inset-inline-end: 10px; bottom: 8px; max-width: calc(100% - 20px);
@@ -91,10 +93,11 @@ html, body { background: transparent; }
 @media (max-height: 560px) {
   .portrait { flex-basis: 96px; }
   .avatar { bottom: -36px; }
+  .portrait-pic .emma-pic { top: -18px; width: 150px; height: 150px; }
 }
 @media (max-height: 480px) {
   .portrait { flex-basis: 44px; margin-bottom: 4px; }
-  .avatar { display: none; }
+  .avatar, .portrait-pic { display: none; }
   .navi { line-height: 1.1; }
 }
 /* On very short displays use a page picker instead of squeezing the labels together. */

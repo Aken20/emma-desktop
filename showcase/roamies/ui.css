@@ -111,6 +111,10 @@ kbd, kbd.cap, .caps .cap {
 .caps { display: inline-flex; gap: 4px; }
 .chord[aria-checked="true"] .caps .cap { background: rgba(42, 30, 8, .16); }
 
+/* Her picture in a page (remi.js portrait): two stacked pictures, the one that's on cross-fading over the other. */
+.emma-pic { position: absolute; opacity: 0; transition: opacity var(--t) var(--ease); pointer-events: none; user-select: none; -webkit-user-select: none; }
+.emma-pic.on { opacity: 1; }
+
 /* A small status light. */
 .led { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
 .led.on { background: var(--accent); }
@@ -139,4 +143,5 @@ kbd, kbd.cap, .caps .cap {
 @media (prefers-reduced-motion: reduce) {
   .btn, .link, .switch, .switch::after, .field, .chord, .tab { transition: none; }
   .appear, .vanish, .led.busy { animation: none; }
+  .emma-pic { transition: none; }
 }

@@ -108,8 +108,9 @@
 .ahs-tile:disabled { color: var(--ink-muted); cursor: default; }
 /* The file icons are pixel art made for a dark ground: each sits on its own plum tile. */
 .ahs-tile svg { width: 36px; height: 36px; display: block; padding: 5px; border-radius: 12px; background: var(--bg); }
-/* One line, never broken inside a word: a long name is shortened in the middle, keeping its extension (fitName). */
-.ahs-name { max-width: 100%; font-size: 13px; line-height: 1.3; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Up to two lines. Only a name longer than that is shortened, in the middle, keeping its extension (fitName). */
+.ahs-name { max-width: 100%; font-size: 13px; line-height: 1.3; text-align: center; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ahs-more { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; font-size: 14px; line-height: 1.3; font-weight: 700; color: var(--gold-deep); box-shadow: inset 0 0 0 1.5px var(--ink-edge); }
 .ahs-tile.pop { animation: ahs-pop .22s var(--ease) both; }
 @keyframes ahs-pop { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: none; } }
@@ -175,7 +176,8 @@
     const room = tile.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1;
     const fs = getComputedStyle(span);
     measure.font = `${fs.fontWeight} ${fs.fontSize} ${fs.fontFamily}`;
-    const fits = (t) => measure.measureText(t).width <= room;
+    // Two lines of room, less a little for where the break falls.
+    const fits = (t) => measure.measureText(t).width <= room * 1.85;
     if (room <= 0 || fits(name)) { span.textContent = name; return; }
     const dot = name.lastIndexOf('.'), ext = dot > 0 && name.length - dot <= 6 ? name.slice(dot + 1) : '';
     let head = ext ? name.slice(0, dot) : name;

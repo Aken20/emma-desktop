@@ -52,6 +52,12 @@ stopping the release; `latest.json` lists Linux only when its AppImage is there.
   When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which
   `.github/workflows/update-feed.yml` writes whenever a release is published; downloads go through the API.
 
+- The look has one source, `showcase/roamies/theme.js`: pages read it as CSS variables, canvas code through `glass.js`, shared
+  controls are in `roamies/ui.css`. No other file names a colour, a font or a corner (`test/theme.test.mjs`).
+- Emma's character model (`*.vrm`) is the owner's own file: never commit it, copy it into this folder or upload it. Only
+  the still pictures in `showcase/roamies/emma/` ship. The shell hands the page that one file from `~/Emma/Character/`
+  (`character_model` in `main.rs`), and nothing else may be read that way (`test/remi.test.mjs`, `test/remilive.test.mjs`).
+
 - CI lives in `.github/workflows/ci.yml` and must stay green.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.

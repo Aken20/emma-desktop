@@ -373,13 +373,16 @@
     return pillMark(part, r, str, screen);
   }
   // A small report in our chrome near the cursor: copied, opening, handed off.
+  // Its words wrap to two lines before anything is cut.
   function toast(str, sub, o = {}) {
-    const [x, y] = tipNow(), w = Math.min(460, Math.max(textW(str, `600 14px ${FONT}`), sub ? textW(sub, `400 13px ${FONT}`) : 0) + 58), h = sub ? 56 : 36;
+    const TF = `600 14px ${FONT}`, SF = `400 13px ${FONT}`;
+    const [x, y] = tipNow(), w = Math.min(460, Math.max(textW(str, TF), sub ? textW(sub, SF) : 0) + 58);
+    const rows = wrapRows(String(str), w - 52, TF, 2), subRows = sub ? wrapRows(String(sub).replace(/\s+/g, ' '), w - 52, SF, 2) : [];
+    const h = 36 + (rows.length - 1) * 19 + (subRows.length ? 2 + subRows.length * 18 : 0);
     // Clear of the cursor, and stacked under any toast still showing (several actions in one beat).
     const S = scr(), live = marks.filter((m) => m.alive && m.kind === 'toast' && !m.leave);
     const below = live.reduce((yy, m) => Math.max(yy, m.box[1] + m.box[3] - 20 + 6), y + 30);
     const bx = clamp(x + 34, S[0] + 4, S[2] - w - 4), by = clamp(below, S[1] + 4, S[3] - h - 4);
-    const subText = sub ? ellipsize(String(sub).replace(/\s+/g, ' '), w - 52, `400 13px ${FONT}`) : '';
     return add({ z: 8, p: 1, kind: 'toast', box: [bx - 4, by - 4, w + 8, h + 20], live: () => true, draw(b, l, t) {
       const u = clamp((t - this.born) / 0.25, 0, 1), out = this.leave ? clamp((t - this.leave) / 0.3, 0, 1) : 0;
       b.save(); b.globalAlpha *= 1 - out; b.translate(0, motion((1 - back(u)) * 10));
@@ -389,8 +392,8 @@
         const start = motion(t * 5);
         b.beginPath(); b.arc(cx, cy, 6, start, start + 4.7); b.lineWidth = 2; b.lineCap = 'round'; b.strokeStyle = ACC; b.stroke();
       } else icon(b, cx, cy, 'check', ACC);
-      typed(b, ellipsize(str, w - 52, `600 14px ${FONT}`), bx + 38, by + 23, `600 14px ${FONT}`, TEXT, (t - this.born) / 0.4);
-      if (subText) typed(b, subText, bx + 38, by + 43, `400 13px ${FONT}`, DIM, (t - this.born - 0.2) / 0.6);
+      rows.forEach((r, i) => typed(b, r, bx + 38, by + 23 + i * 19, TF, TEXT, (t - this.born) / 0.4));
+      subRows.forEach((r, i) => typed(b, r, bx + 38, by + 23 + rows.length * 19 + 1 + i * 18, SF, DIM, (t - this.born - 0.2) / 0.6));
       b.restore();
       if (out >= 1) this.alive = false;
     } });

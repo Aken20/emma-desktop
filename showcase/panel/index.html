@@ -16,6 +16,8 @@
     <div class="portrait">
       <!-- The character itself, in its current look: it reacts to what's going on (decorative; the status line says it). -->
       <canvas class="avatar" id="avatar" aria-hidden="true"></canvas>
+      <!-- Emma herself (the look "remi"): her picture, cross-fading between expressions, in place of the canvas. -->
+      <div class="portrait-pic" id="portrait-pic" aria-hidden="true" hidden></div>
       <h1 class="sr-only" id="title">Emma</h1>
       <span class="sr-only" id="saying" role="status"></span>
       <span id="now" role="status"><span id="status-text"></span></span>
@@ -73,6 +75,7 @@
 <script src="../roamies/glass.js"></script>
 <script src="../roamies/jarvis.js"></script>
 <script src="../roamies/people.js"></script>
+<script src="../roamies/remi.js"></script>
 <script src="../roamies/10-dither.js"></script>
 <script src="panel.js"></script>
 </body>

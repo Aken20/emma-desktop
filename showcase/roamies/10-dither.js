@@ -49,7 +49,8 @@
       let userForm = form;
       // Look: 'classic' (the goo blob, and the arrow at cursor size), 'jarvis' (roamies/jarvis.js: a globe of
       // points with a lit heart, and a HUD reticle at cursor size) or a character from roamies/people.js
-      // ('anime', 'sarah', 'adrian', 'rita', 'ultren', 'glayos'). Moves, sizes and everything else are shared.
+      // ('anime', 'sarah', 'adrian', 'rita', 'ultren', 'glayos'), or 'remi' (roamies/remi.js: Emma herself, from
+      // pictures). Moves, sizes and everything else are shared.
       const drawn = (l) => (l === 'jarvis' ? Roamie.jarvis : Roamie.people?.[l]);
       const pickLook = (l) => (drawn(l) ? l : 'classic');
       const vector = !!Roamie.classic && ['sidekick','guide','panel'].includes(o.id);
@@ -237,7 +238,8 @@
           const sx = bx + h.s * R * 0.62, sy = by + R * 0.18;
           const x = Roamie.lerp(sx, bx + h.o.x, arms), y = Roamie.lerp(sy, by + h.o.y, arms);
           if (ctx) {
-            const r = R * .22 * Math.min(1, arms * 1.25), g = Roamie.glass.LED;
+            // A look may bring its own hands (remi.js); the LED characters share theirs.
+            const r = R * .22 * Math.min(1, arms * 1.25), g = drawn(look)?.hands ?? Roamie.glass.LED;
             ctx.save(); ctx.translate(x, y); ctx.rotate(h.s * .4);
             ctx.beginPath(); ctx.ellipse(0, 0, r, r * 1.08, 0, 0, Math.PI * 2);
             ctx.fillStyle = g.ACC; ctx.fill(); ctx.strokeStyle = g.INKDARK; ctx.lineWidth = 1.4; ctx.stroke();
@@ -879,7 +881,8 @@
             else if (q.size === 2 && q.life > 0.45) { put(gx, gy, q.lvl); put(gx - 1, gy, q.lvl - 1); put(gx + 1, gy, q.lvl - 1); put(gx, gy - 1, q.lvl - 1); put(gx, gy + 1, q.lvl - 1); }
             else put(gx, gy, q.lvl);
           }
-          if (act && act.a > 0.18 && act.a < act.dur - 0.15 && !plug?.calm?.()) {
+          // (A look that shows the feeling on its own face, like remi.js, has no LED icon over its head.)
+          if (act && act.a > 0.18 && act.a < act.dur - 0.15 && !plug?.calm?.() && drawn(look)?.icons !== false) {
             const icon = { wave: 'heart', hype: 'bolt', remind: act.a % 1.2 < 0.6 ? 'excl' : 'clock', upset: 'anger', motivate: 'flame' }[A];
             const side = A === 'remind' && hands[0].x > hands[1].x - R ? -1 : 1;
             const sf = env.safe ?? {}, top = Math.ceil(((sf.top ?? 0) + R * 0.9) / P);
