@@ -624,7 +624,7 @@
           if (!herself) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
         }
       } else if (m.borrow) { if (!hand?.canBody) hand?.begin(); }
-      else { handsBusy = !!m.on; bodyWord(true); if (handsBusy) setHot(false); else hand?.end({ missed: !!m.missed }); }
+      else { handsBusy = !!m.on; bodyWord(true); if (handsBusy) { hand?.fresh?.(); setHot(false); } else hand?.end({ missed: !!m.missed }); }
       return;
     }
     // Launch (and the relaunch after an update): the capsule says hi when it's on, else the Roamie waves by the cursor.

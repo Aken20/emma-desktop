@@ -122,6 +122,12 @@ fn idle_ms() -> u32 {
     }
     unsafe { GetTickCount() }.wrapping_sub(li.dwTime)
 }
+/// When a key or the mouse was last used, to tell whether the person did anything during a wait.
+fn last_input() -> u32 {
+    let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let _ = unsafe { GetLastInputInfo(&mut li) };
+    li.dwTime
+}
 
 /// Makes sure this run has the real cursor and keyboard. The first time: tell the user (the Sidekick says so), and
 /// if they're using the mouse or keyboard give them a moment to let go; if they keep going, don't take over (false).
@@ -182,6 +188,8 @@ struct Ctx {
     i: usize,
     clicked_spot: bool,
     switched: bool,
+    /// A step ended without doing what it was asked, though the run went on.
+    missed: bool,
 }
 
 fn s_str<'a>(s: &'a Value, k: &str) -> Option<&'a str> {
@@ -252,8 +260,10 @@ impl Ctx {
 
     /// Says where this step is about to land. With a lead (see `lead`), it then waits that long, so the character on
     /// screen can get there and touch it at the moment it really happens. Whatever must still hold after the wait is
-    /// checked again by the step itself.
-    fn emit_step(&self, what: &str, e: Option<&Node>, at: Option<(f64, f64)>, label: &str, text: Option<&str>) {
+    /// checked again: here that the control is still there (its old place may show something else by now), the rest
+    /// by the step itself.
+    fn emit_step(&self, what: &str, e: Option<&Node>, at: Option<(f64, f64)>, label: &str, text: Option<&str>) -> Result<(), String> {
+        let was = e.and_then(|e| live_rect(&e.el));
         let mut d = json!({ "ev": "step", "i": self.i, "do": what, "label": prefix(label, 60) });
         if let Some(f) = e.and_then(|e| live_rect(&e.el).or(e.r)) {
             d["bounds"] = json!(f.ints());
@@ -274,7 +284,15 @@ impl Ctx {
         progress(d);
         if wait > 0 {
             ms(wait);
+            if was.is_some() && e.is_some_and(|e| live_rect(&e.el).is_none()) {
+                return Err(format!("Step {}: \"{}\" went away just before I got to it, so nothing was done. Call read_window to see what's there now.", self.n(), prefix(label, 60)));
+            }
         }
+        Ok(())
+    }
+    /// Before the wait: takes the cursor for a step that will need it, so the wait ends when the step really acts.
+    fn real_first(&self) -> Result<(), String> {
+        if lead() > 0 { self.real() } else { Ok(()) }
     }
 
     /// Puts the cursor in a field, replaces its text and reads back what it shows. A native field takes the value
@@ -547,7 +565,10 @@ impl Ctx {
                 if pressing && risky(&label) && !confirmed {
                     return Err(format!("Stopped before clicking \"{label}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves."));
                 }
-                self.emit_step(what, Some(&e), None, &label, if what == "set" { s_str(s, "text") } else { None });
+                if what == "set" && e.web {
+                    self.real_first()?;
+                }
+                self.emit_step(what, Some(&e), None, &label, if what == "set" { s_str(s, "text") } else { None })?;
                 let or = |d: &str| if label.is_empty() { d.to_string() } else { label.clone() };
                 if what == "set" {
                     let text = s_str(s, "text").unwrap_or("");
@@ -623,7 +644,7 @@ impl Ctx {
                 if risky(&text) && !confirmed {
                     return Err(format!("Stopped before clicking \"{text}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves."));
                 }
-                self.emit_step("click_text", Some(&e), None, &text, None);
+                self.emit_step("click_text", Some(&e), None, &text, None)?;
                 let pressed = match tree.index_of(&e.el) {
                     Some(k) => tree.press_text(k),
                     None => press(&e.el),
@@ -649,16 +670,20 @@ impl Ctx {
                 let password = focus_el.as_ref().is_some_and(|f| unsafe { f.0.CurrentIsPassword() }.is_ok_and(|b| b.as_bool()));
                 let before = focus_el.as_ref().map(|f| value(&f.0));
                 let into = focus_el.as_ref().map(|f| empty_node(f.0.clone(), password));
-                self.emit_step("type", into.as_ref(), None, "", Some(text));
-                // The user may have gone elsewhere while the character was on her way: another app, or another field of
-                // this one (a password box, say), must not get the keys. A page that redrew its field still counts as it.
+                let (front, input, at) = (front_hwnd().0 as isize, last_input(), focus_el.as_ref().and_then(|f| live_rect(&f.0)));
+                // A field the page redraws during the wait isn't "gone": that is settled just below.
+                let _ = self.emit_step("type", into.as_ref(), None, "", Some(text));
+                // The person may have gone elsewhere while the character was on her way: another app or window, or
+                // another field of this one, must not get the keys.
                 if lead() > 0 {
                     let now = focused().filter(|f| f.1 == self.w.pid);
-                    let here = match (&focus_el, &now) {
-                        (Some(a), Some(b)) => same(&a.0, &b.0) || live_rect(&a.0).zip(live_rect(&b.0)).is_some_and(|(a, b)| a.intersects(&b)),
+                    let is_password = now.as_ref().is_some_and(|f| unsafe { f.0.CurrentIsPassword() }.is_ok_and(|b| b.as_bool()));
+                    let same_field = match (&focus_el, &now) {
+                        (Some(a), Some(b)) => same(&a.0, &b.0) || (a.2 == b.2 && password == is_password && at.is_some() && at == live_rect(&b.0)),
                         (a, b) => a.is_none() && b.is_none(),
                     };
-                    if !here || front_pid() != Some(self.w.pid) {
+                    let same_window = front_hwnd().0 as isize == front && front_pid() == Some(self.w.pid);
+                    if !still_types_there(same_window, same_field, last_input() != input, password, is_password) {
                         return Err(format!("Step {n}: the cursor moved somewhere else just before typing, so nothing was typed in {}. Ask the user, then try again.", self.w.app));
                     }
                 }
@@ -702,7 +727,10 @@ impl Ctx {
                     return Err(format!("Step {n}: no text field called \"{name}\" here. Check its label with read_window."));
                 };
                 let label = Some(label_of(&info)).filter(|l| !l.is_empty()).unwrap_or(name.clone());
-                self.emit_step("fill", Some(&e), None, &label, Some(text));
+                if e.web {
+                    self.real_first()?;
+                }
+                self.emit_step("fill", Some(&e), None, &label, Some(text))?;
                 let r = self.type_into(&e, text);
                 if B.lock().unwrap().user_busy {
                     return Err(self.busy());
@@ -747,7 +775,7 @@ impl Ctx {
                 if risky(&option) && !confirmed {
                     return Err(format!("Stopped before choosing \"{option}\": it could delete, pay, send or sign out, and the user hasn't said yes to that."));
                 }
-                self.emit_step("choose", Some(&e), None, &label, Some(&option));
+                self.emit_step("choose", Some(&e), None, &label, Some(&option))?;
                 if !expand(&e.el) {
                     self.activate(&e)?;
                 }
@@ -803,6 +831,7 @@ impl Ctx {
                 let shows = Some(value(&e.el)).filter(|v| !v.is_empty()).unwrap_or_default();
                 let took = shows.is_empty() || fold(&shows).contains(&prefix(&fold(&option), 40));
                 let showing = if shows.is_empty() { String::new() } else { format!(" (shows \"{}\")", prefix(&shows, 60)) };
+                self.missed |= !took;
                 self.done.push(if took { format!("chose \"{option}\" in {label}{showing}") } else { format!("tried to choose \"{option}\" in {label}, but it still shows \"{}\"", prefix(&shows, 60)) });
                 self.controls = walk(&self.w);
             }
@@ -826,7 +855,8 @@ impl Ctx {
                     _ => (-1, 0),
                 };
                 let to_end = s.get("to_end").and_then(Value::as_bool) == Some(true);
-                self.emit_step("scroll", None, Some(p), if to_end { format!("{dir} to the end") } else { dir.clone() }.as_str(), None);
+                self.real_first()?;
+                self.emit_step("scroll", None, Some(p), if to_end { format!("{dir} to the end") } else { dir.clone() }.as_str(), None)?;
                 self.real()?;
                 if to_end && (dir == "up" || dir == "down") {
                     // To the very end (or top): keep scrolling, giving a feed time to load more, until nothing changes.
@@ -861,7 +891,7 @@ impl Ctx {
             }
             "key" => {
                 let key = s_str(s, "key").unwrap_or("");
-                self.emit_step("key", None, None, key, None);
+                self.emit_step("key", None, None, key, None)?;
                 if !press_key(key) {
                     return Err(format!("Step {n}: unknown key {key}"));
                 }
@@ -873,14 +903,17 @@ impl Ctx {
                 };
                 let global = s.get("global").and_then(Value::as_bool) == Some(true);
                 let (gx, gy) = if global { (x, y) } else { (self.w.r.x + x, self.w.r.y + y) };
-                self.emit_step("click_at", None, Some((gx, gy)), "", None);
+                // The spot is only as good as what was there when it was picked: the same window in front, in the same
+                // place, and the same window under the point.
+                let there = |c: &Ctx| (front_hwnd().0 as isize, live_frame(c.w.id), root_at(gx, gy));
+                let before = there(self);
+                self.emit_step("click_at", None, Some((gx, gy)), "", None)?;
                 if lead() > 0 {
-                    // Checked before the wait too, but another window may have come over the spot meanwhile.
                     if let Some(name) = window_at(gx, gy).and_then(|u| hands_off(&u.exe)) {
                         return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
                     }
-                    if front_pid() != Some(self.w.pid) {
-                        return Err(format!("Step {n}: another app came to the front instead of {}, so nothing was clicked. Ask the user, then try again.", self.w.app));
+                    if there(self) != before {
+                        return Err(format!("Step {n}: something moved or opened in {} just before the click, so nothing was clicked. Take a new screenshot first.", self.w.app));
                     }
                 }
                 click(gx, gy);
@@ -936,7 +969,13 @@ impl Ctx {
                 if let Some(name) = window_at(x, y).and_then(|u| hands_off(&u.exe)) {
                     return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
                 }
-                self.emit_step("hover", onto.as_ref(), Some((x, y)), &label, None);
+                self.real_first()?;
+                self.emit_step("hover", onto.as_ref(), Some((x, y)), &label, None)?;
+                // Where it is now, if it moved during the wait.
+                let (x, y) = onto.as_ref().filter(|_| lead() > 0).and_then(|e| live_rect(&e.el)).map_or((x, y), |f| center(&f));
+                if let Some(name) = window_at(x, y).filter(|_| lead() > 0).and_then(|u| hands_off(&u.exe)) {
+                    return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
+                }
                 let before: Vec<String> = walk(&self.w).iter().map(|c| label_of(&c.1)).collect();
                 self.real()?;
                 // Two hops, so the page sees the pointer come in (mouseenter) rather than appear on the spot.
@@ -1045,7 +1084,7 @@ pub fn act(arg: &str) -> ! {
     if !bg && !bring_to_front(&w) {
         out(json!({ "ok": false, "error": format!("Couldn't bring {} to the front, so nothing was typed or clicked. Ask the user to click its window once, then try again.", w.app), "done": [] }));
     }
-    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false };
+    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false, missed: false };
     progress(json!({ "ev": "start", "window": win_info(&c.w), "steps": steps.len() }));
     let dos: Vec<&str> = steps.iter().map(|s| s_str(s, "do").unwrap_or("")).collect();
     let early = react_waits(&dos);
@@ -1107,7 +1146,11 @@ pub fn act(arg: &str) -> ! {
         // After a switch to a window the plan opened, show that one while it is still open.
         let w2 = c.switched.then(|| windows().into_iter().find(|x| x.id == c.w.id)).flatten().or_else(|| resolve(&c.target)).unwrap_or_else(|| c.w.clone());
         let now: Vec<Value> = settle(&w2).into_iter().map(|c| c.1).collect();
-        out(json!({ "ok": true, "done": c.done, "window": win_info(&w2), "controls": now, "texts": page_lines(&w2, 2000) }));
+        let mut r = json!({ "ok": true, "done": c.done, "window": win_info(&w2), "controls": now, "texts": page_lines(&w2, 2000) });
+        if c.missed {
+            r["missed"] = true.into();
+        }
+        out(r);
     }
     out(json!({ "ok": true, "done": c.done, "window": win_info(&c.w) }))
 }

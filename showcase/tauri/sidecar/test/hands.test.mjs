@@ -27,6 +27,7 @@ if (a[0] === 'act' && JSON.parse(a[1]).app === 'HoverTest') console.error('@' + 
 if (a[0] === 'act' && /^Lead/.test(JSON.parse(a[1]).app)) {
   console.error('@' + JSON.stringify({ ev: 'step', i: 0, do: 'fill', label: 'Name', text: 'my secret words', bounds: [300, 400, 200, 30], ...(process.env.ROAMIES_LEAD ? { lead: +process.env.ROAMIES_LEAD } : {}) }));
   if (JSON.parse(a[1]).app === 'LeadMiss') o = { ok: false, error: 'No such field.' };
+  if (JSON.parse(a[1]).app === 'LeadPart') o = { ok: true, done: ['tried to choose "B" in Size, but it still shows "A"'], window: win, missed: true };
 }
 if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact', role: 'button', bounds: [100, 100, 80, 24], window: win }] };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
@@ -112,6 +113,8 @@ assert.equal(calls().find((c) => c[0] === 'capture').length, 4, 'no preview thum
   assert.ok(!JSON.stringify(seen).includes('secret'));
   seen.length = 0; await fill('LeadMiss');
   assert.deepEqual(seen.at(-1), { kind: 'hands', on: false, missed: true }, 'she must not look as if it worked');
+  seen.length = 0; await fill('LeadPart');
+  assert.deepEqual(seen.at(-1), { kind: 'hands', on: false, missed: true }, 'nor when a step did not take');
   seen.length = 0; lead = 0; await fill('LeadMiss');
   assert.deepEqual(seen.slice(1), [{ kind: 'hands', step: { bounds: [300, 400, 200, 30] } }, { kind: 'hands', on: false }]);
 }

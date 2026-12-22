@@ -822,8 +822,20 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("one character is cut from its word, case and all", ocr_matches(&line, "O") == vec![Rect::new(150.0, 0.0, 10.0, 12.0)]),
         ("the item below the anchor wins", nearest_after(&Rect::new(0.0, 100.0, 50.0, 10.0), &[Rect::new(0.0, 50.0, 20.0, 10.0), Rect::new(0.0, 130.0, 20.0, 10.0), Rect::new(0.0, 300.0, 20.0, 10.0)]) == Some(1)),
         ("the wait before a step is short, and none unless asked for", [None, Some(""), Some("abc"), Some("-5"), Some("3.5")].iter().all(|v| lead_of(*v) == 0) && lead_of(Some("330")) == 330 && lead_of(Some("60000")) == 400),
+        ("typing goes on in the same field, whatever the person did", still_types_there(true, true, true, false, false)),
+        ("and where the app itself moved the cursor", still_types_there(true, false, false, false, false)),
+        ("but not where the person moved it", !still_types_there(true, false, true, false, false)),
+        ("nor into a password box that wasn't the field", !still_types_there(true, false, false, false, true) && still_types_there(true, false, false, true, true)),
+        ("nor in another window of the same app", !still_types_there(false, true, false, false, false)),
         ("long scrolled-off text keeps its start and end", offscreen_text((0..50).map(|i| (i as f64, format!("line number {i}"))).collect(), 100).last().map(String::as_str) == Some("line number 49")),
     ]
+}
+
+/// After the wait before typing: is it still right to type? In the same window, and in the same field; or where the
+/// app itself moved the cursor (a page that redrew its field, focus arriving after a click), as long as the person
+/// touched nothing meanwhile and it isn't a password box they weren't asked about.
+pub fn still_types_there(same_window: bool, same_field: bool, touched: bool, was_password: bool, is_password: bool) -> bool {
+    same_window && (same_field || (!touched && (was_password || !is_password)))
 }
 
 /// ROAMIES_LEAD as milliseconds: a whole number, at most 400; anything else is no wait.

@@ -174,6 +174,8 @@ const runHands = (args, opts) => {
 // How a helper run ended, and the end of what it wrote on stderr (without its "@" progress lines), for an error.
 const exitOf = (err) => (!err ? 'exit code 0' : typeof err.code === 'number' ? `exit code ${err.code}` : err.signal ? `stopped by ${err.signal}` : String(err.code || err.message || err));
 const lastWords = (stderr) => String(stderr ?? '').split('\n').filter((l) => l.trim() && l[0] !== '@').join('\n').slice(-400).trim();
+// Whether an act run did all it was asked (the helper's last line says so; "missed": a step that didn't take).
+const worked = (r) => { const s = String(r?.stdout ?? '').trim().split('\n').pop(); return /"ok":\s*true/.test(s) && !/"missed":\s*true/.test(s); };
 const STOPPED = 'Stopped.';
 const STALE_ID = 'The page changed since read_window, so that id is out of date. Call read_window again and use the new ids.';
 // An app named in read_window or act_in_app that isn't open: open it (with the open tool's safety check) and wait
@@ -412,7 +414,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     try { r = await runHands(args, { timeout: 120_000, onLine, ...(wait > 0 ? { env: { ...handsEnv(), ROAMIES_LEAD: String(wait) } } : {}), ...(kill ? { signal: kill } : {}) }); } finally {
       kill?.removeEventListener('abort', onStop);
       // missed: the run ended without doing what it was asked, so she must not look as if it worked.
-      if (acting) ui({ kind: 'hands', on: false, ...(wait > 0 && !kill?.aborted && !/"ok":\s*true/.test(String(r?.stdout ?? '').trim().split('\n').pop()) ? { missed: true } : {}) });
+      if (acting) ui({ kind: 'hands', on: false, ...(wait > 0 && !kill?.aborted && !worked(r) ? { missed: true } : {}) });
     }
     if (kill?.aborted) {
       // Killed mid-run. A click that was under way may have left the mouse button held: let it go where that is

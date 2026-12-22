@@ -23,7 +23,7 @@ export const RELEASE_LEFT = "$d = '[DllImport(\"user32.dll\")] public static ext
 const runQuiet = (cmd, args) => new Promise((res, rej) => { execFile(cmd, args, { timeout: 8000, windowsHide: true, shell: false }, (err, stdout) => (err ? rej(err) : res(String(stdout)))); });
 
 // A click at a spot starts when the helper says so (its "@step" line) and is over 120 ms later.
-const MID_CLICK_MS = 300;
+const MID_CLICK_MS = 300, LATE_MS = 150;
 // Steps that press the real button only when the app can't be pressed another way, after a wait nothing reports.
 const MAY_CLICK = new Set(['click', 'click_text', 'choose', 'press_button', 'fill']);
 
@@ -38,7 +38,8 @@ const MAY_CLICK = new Set(['click', 'click_text', 'choose', 'press_button', 'fil
 export async function afterKill({ platform = process.platform, fake = false, last = null, killedAt = Date.now(), runner = runQuiet } = {}) {
   if (!killsOnStop(platform) || !last) return { held: false };
   // Stopped while the character was still on her way (last.at is when the step really acts): nothing was pressed yet.
-  if (killedAt < last.at) return { held: false };
+  // Close to that moment it may have been (its line can be read a little late here), so the button is checked.
+  if (killedAt < last.at - LATE_MS) return { held: false };
   if (MAY_CLICK.has(last.do)) return { held: true };
   if (last.do !== 'click_at' || killedAt - last.at > MID_CLICK_MS) return { held: false };
   if (fake) return { held: true };

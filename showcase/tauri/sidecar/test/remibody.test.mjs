@@ -35,6 +35,8 @@ const step = (o) => ({ x: 600, y: 300, w: 80, h: 30, do: 'click', lead: 330, ...
 assert.equal(world({ ready: false }).body.can(), false, 'no live model: the disc does it as before');
 assert.equal(world({ reduced: true }).body.can(), false, 'less motion asked for: she stays put');
 { const w = world(); w.Roamie.game = true; assert.equal(w.body.can(), false, 'not over a game'); w.Roamie.game = false; w.document.hidden = true; assert.equal(w.body.can(), false); w.document.hidden = false; assert.equal(w.body.can(), true); }
+// Asking measures her once, in the T pose: her disc's picture gets its own pose back straight away, not after her first trip.
+{ const w = world(); w.body.can(); w.body.can(); assert.equal(w.log.rest, 1); }
 
 // ---- the touch is on time, near or far, and never before
 for (const [name, from] of [['near', [720, 420]], ['far', [1500, 860]]]) {
@@ -66,10 +68,10 @@ assert.equal(world().body.stand(1500, 400).side, 'left'); assert.equal(world().b
   let home = null; w.body.end(100, 100).then((v) => { home = v; }); w.run(600); w.body.step(step()); await null; await null;
   assert.equal(home, false, 'another step soon after: she stays'); assert.equal(w.body.active, true); w.run(400);
   w.body.end(100, 100).then((v) => { home = v; }); w.run(2000); await null; await null;
-  assert.equal(home, true); assert.equal(w.body.active, false); assert.equal(w.log.rest, 1); assert.equal(w.idle, true, 'no frames while she is home'); assert.equal(w.added[0].style.display, 'none');
+  assert.equal(home, true); assert.equal(w.body.active, false); assert.equal(w.log.rest, 2); assert.equal(w.idle, true, 'no frames while she is home'); assert.equal(w.added[0].style.display, 'none');
 }
 { const w = world(); w.body.start(700, 400); w.body.step(step()); w.run(400); w.body.end(100, 100, { missed: true }); w.run(900); assert.equal(w.body.at.expr, 'sad'); assert.ok(w.faces.sad > 0.7 && w.faces.happy === 0, 'it did not work, and she does not look as if it had'); }
-{ const w = world(); w.body.start(700, 400); w.run(50); w.body.drop(); assert.equal(w.body.active, false); assert.equal(w.idle, true); assert.equal(w.log.rest, 1, 'Esc: gone at once'); }
+{ const w = world(); w.body.start(700, 400); w.run(50); w.body.drop(); assert.equal(w.body.active, false); assert.equal(w.idle, true); assert.equal(w.log.rest, 2, 'Esc: gone at once'); }
 
 // ---- the wait: asked for only while acting and only as long as she needs; never what is typed
 const tools = read('tauri/sidecar/tools.mjs'), side = read('tauri/sidecar/sidekick.mjs');
@@ -78,4 +80,6 @@ assert.ok(!/ui\(\{ kind: 'hands'[^\n]*ev\.(?:text|label)/.test(tools), 'the page
 // Stopped while she was on her way: nothing was pressed, so nothing is let go of and nobody is told to click.
 const T = 1e6;
 for (const what of ['click_at', 'click', 'fill']) assert.deepEqual(await afterKill({ platform: 'win32', killedAt: T, last: { do: what, at: T + 200 }, runner: () => { throw new Error('must not run'); } }), { held: false });
+// Just before that moment the press may already have happened (the helper's line can be read a little late): checked.
+{ let ran = 0; assert.deepEqual(await afterKill({ platform: 'win32', killedAt: T, last: { do: 'click_at', at: T + 60 }, runner: () => { ran++; return 'released'; } }), { held: false }); assert.equal(ran, 1); }
 console.log('emma at work tests: passed');

@@ -38,6 +38,7 @@
     vrm.scene.rotation.y = keep;
     const cam = new V.OrthographicCamera(-1, 1, 1, -1, 0.1, 50); cam.position.set(0, 0, 10);
     kit = { ...b, bone, arm, tall, cam };
+    R.remiLive.rest?.(); // measured in the T pose: her disc's picture gets its own pose back
     return kit;
   }
   function aim(node, sign, dir) {

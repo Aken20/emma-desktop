@@ -901,10 +901,13 @@
     // a step borrows it. Clicks don't wait for it: when spots come faster than it hops, it skips to the newest one.
     // Emma, with her live model here, comes over whole instead (remi-body.js): body is set while she is away from her
     // disc, and pen.held keeps the disc from moving about meanwhile.
-    const hand = { want: false, took: false, next: null, running: null, body: false, from: null };
+    const hand = { want: false, took: false, next: null, running: null, body: false, from: null, sent: false };
     const canBody = () => k.look === 'remi' && !hand.running && (!pen.held || hand.body) && !!R.remiBody?.can();
+    // Ends her visit at once and puts the disc back: a drawing wants the pen, or she can't go on (another look).
+    const bodyStop = () => { if (!hand.body) return; const at = hand.from ? null : pen.home; penRelease(); if (at) api.place(...at); };
     const bodyStep = (s) => {
-      if (!canBody()) return false;
+      if (hand.sent) return true; // hidden during this piece of work: she stays away till the next
+      if (!canBody()) { bodyStop(); return false; }
       if (!hand.body) {
         // From her disc when it is out; with the capsule on, or while she is hidden, from there and back to it.
         const out = visible(), cap = !out && R.notch?.enabled ? [W / 2, SAFE.top + 34] : null, [x, y] = cap ?? [m.x, m.y];
@@ -944,7 +947,7 @@
         } else if (!hand.want && handHolds()) {
           const [hx, hy] = penHome(), [ox, oy] = tipOff();
           await api.pen.jump(hx - ox, hy - oy);
-          if (handHolds()) await api.pen.release();
+          if (handHolds()) await api.pen.release('hand');
         } else return;
       }
     };
@@ -977,6 +980,7 @@
         return k.appear(variant ?? entrance(), x, y);
       },
       hide: ({ instant = false, variant } = {}) => {
+        hand.sent = true;
         if (pen.held) penRelease();
         if (b) close(b);
         if (tool) tool.finish(true);
@@ -1007,6 +1011,7 @@
         get tip() { return pen.tip.slice(); },
         get home() { return pen.home?.slice() ?? null; },
         async take(owner = 'ink') {
+          bodyStop();
           pen.owner = owner;
           ensureShown();
           if (b) close(b);
@@ -1043,8 +1048,8 @@
             : kind === 'circle' ? (t) => [x + Math.cos(t * 2.4) * 6, y + Math.sin(t * 2.4) * 4] : null;
         },
         wait: (sec) => penWait(sec),
-        async release() {
-          if (!pen.held) return;
+        async release(owner = 'ink') {
+          if (!pen.held || pen.owner !== owner) return; // someone else's by now
           pen.idle = null;
           const [hx, hy] = penHome(), [ox, oy] = tipOff();
           await penFly(hx - ox, hy - oy);
@@ -1068,6 +1073,8 @@
         // False when she can't come (no live model, another look, a drawing going on), and then the above is used.
         body: (s) => bodyStep(s),
         get canBody() { return canBody(); },
+        // A new piece of work: hidden during the last one doesn't count any more.
+        fresh() { hand.sent = false; },
       },
       // Make (x, y) home and move there now, e.g. to restore where the user last left it.
       place: (x, y) => {

@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW,
+    GetAncestor, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW, WindowFromPoint, GA_ROOT,
 };
 
 pub fn hwnd(id: i64) -> HWND {
@@ -448,6 +448,17 @@ pub fn bring_to_front(w: &Win) -> bool {
 /// The topmost window (not Roamies) under a screen point.
 pub fn window_at(x: f64, y: f64) -> Option<Win> {
     windows().into_iter().find(|w| w.r.contains(x, y))
+}
+
+/// Where a window's frame is right now, in screen pixels.
+pub fn live_frame(id: i64) -> [i32; 4] {
+    let r = frame_px(hwnd(id));
+    [r.left, r.top, r.right, r.bottom]
+}
+/// The window a real click at this screen point goes to: any kind and size, tool windows and menus too.
+pub fn root_at(x: f64, y: f64) -> isize {
+    let (x, y) = pt_to_px(x, y);
+    unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) }.0 as isize
 }
 
 pub fn front_title() -> String {

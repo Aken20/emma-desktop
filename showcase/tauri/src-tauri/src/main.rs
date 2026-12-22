@@ -387,8 +387,14 @@ async fn character_model(window: WebviewWindow) -> Result<tauri::ipc::Response, 
     if !meta.is_file() || meta.len() == 0 || meta.len() > CHARACTER_MODEL_MAX {
         return Err("the character model is not a file of a usable size".into());
     }
+    // Resolved through any folder link or mapped drive on the way: still a .vrm, and still on this computer.
+    let real = std::fs::canonicalize(&path).map_err(|_| "no character model on this computer".to_string())?;
+    let shown = real.to_string_lossy();
+    if shown.starts_with(r"\\?\UNC\") || !real.extension().is_some_and(|x| x.eq_ignore_ascii_case("vrm")) {
+        return Err("the character model must be a .vrm file on this computer".into());
+    }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    let read = std::fs::File::open(&path).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, CHARACTER_MODEL_MAX), &mut bytes));
+    let read = std::fs::File::open(&real).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, CHARACTER_MODEL_MAX), &mut bytes));
     read.map(|_| tauri::ipc::Response::new(bytes)).map_err(|_| "the character model could not be read".to_string())
 }
 
