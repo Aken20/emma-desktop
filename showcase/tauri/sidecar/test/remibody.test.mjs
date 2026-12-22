@@ -131,6 +131,16 @@ for (const wait of [0, 130]) { const w = world(); w.body.stay(true); w.run(400);
 // Scrolling: a push up the page to go down, the other way to go up; to the very end she goes on till the next step.
 for (const [dir, sign] of [['down', -1], ['up', 1], ['down to the end', -1]]) { const w = world(); w.body.start(700, 400); w.body.step(step({ do: 'scroll', dir })); w.run(350); const y = w.body.at.to[1]; w.run(170); assert.equal(Math.sign(w.body.at.to[1] - y), sign, dir); w.run(4000); const a = w.body.at.to[1]; w.run(64); assert.equal(w.body.at.to[1] !== a, dir.includes('end'), dir); }
 assert.deepEqual(scrollWay({ do: 'scroll', label: 'down to the end' }), { dir: 'down to the end' }); for (const x of [{ do: 'scroll', label: 'my password' }, { do: 'scroll', label: 'down my password' }, { do: 'fill', label: 'up' }, {}, null]) assert.deepEqual(scrollWay(x), {}, 'only a direction is passed on, never words from an app');
+// Dragging: she touches it on time, holds it, and her finger is where the mouse is all the way to the drop, within reach.
+for (const [fx, fy, tx, ty] of [[300, 300, 900, 500], [1200, 300, 200, 700], [400, 400, 460, 400]]) {
+  const w = world(), carry = Math.min(1400, Math.max(400, 300 + 0.9 * Math.hypot(tx - fx, ty - fy))); w.body.start(9, 9); w.body.step({ x: fx - 20, y: fy - 10, w: 40, h: 20, do: 'drag', lead: 330, drop: [tx - 30, ty - 30, 60, 60], carry, grip: 120 });
+  w.run(352); assert.equal(w.body.at.rings, 1); let off = 0;
+  for (let ms = 352; ms < 330 + 120 + carry; ms += 16) {
+    const u = Math.min(1, Math.max(0, (ms - 450) / carry)), k = u * u * (3 - 2 * u), a = w.body.at; off = Math.max(off, Math.hypot(a.to[0] - (fx + (tx - fx) * k), a.to[1] - (fy + (ty - fy) * k)));
+    assert.ok(Math.hypot(Math.abs(a.x - a.to[0]) - 236 * 0.055, a.to[1] - (a.y - 236 * 0.8)) < 236 * 0.36, `her hand stays on it at ${ms}`); w.run(16);
+  }
+  assert.ok(off < 40, `never far from the mouse: ${off}`); w.run(250); assert.deepEqual([...w.body.at.to].map(Math.round), [tx, ty]); assert.equal(w.body.at.show, 1);
+}
 // Less motion asked for: she stands there, still. No model, or a game in front: she isn't there.
 { const w = world({ reduced: true }); w.body.stay(true); w.run(600); assert.equal(w.body.at.show, 1); const n = w.log.renders; w.run(3000); assert.ok(w.log.renders - n < 10); assert.equal(w.body.can(), false); }
 { const w = world({ ready: false }); assert.equal(w.body.stay(true), false); assert.equal(w.body.active, false); } { const w = world(); w.Roamie.game = true; assert.equal(w.body.stay(true), false); }

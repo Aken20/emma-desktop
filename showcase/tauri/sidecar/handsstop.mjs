@@ -24,6 +24,9 @@ const runQuiet = (cmd, args) => new Promise((res, rej) => { execFile(cmd, args, 
 
 // A click at a spot starts when the helper says so (its "@step" line) and is over 120 ms later.
 const MID_CLICK_MS = 300, LATE_MS = 150;
+// A drag says itself when it takes the button ("held") and when it has let go ("free"). Let go where it is, what it
+// carries would drop there: the helper takes it back to where it was picked up first (its `letgo` command, which only
+// acts while the button is down).
 // Steps that press the real button only when the app can't be pressed another way, after a wait nothing reports.
 const MAY_CLICK = new Set(['click', 'click_text', 'choose', 'press_button', 'fill']);
 
@@ -35,8 +38,15 @@ const MAY_CLICK = new Set(['click', 'click_text', 'choose', 'press_button', 'fil
  *  The button is let go only when the kill came within a click at a spot (the one step whose timing is known) and
  *  the button is down. At any other time a button that is down may be the person's own (a drag they started a
  *  second later), so it is never touched; for the other clicking steps the person is told instead. */
-export async function afterKill({ platform = process.platform, fake = false, last = null, killedAt = Date.now(), runner = runQuiet } = {}) {
+export async function afterKill({ platform = process.platform, fake = false, last = null, killedAt = Date.now(), runner = runQuiet, letGo = null } = {}) {
   if (!killsOnStop(platform) || !last) return { held: false };
+  if (last.do === 'drag') {
+    // Its "held" can be lost with the helper: then the moment counts, from just before the button goes down.
+    const at = last.held ?? (last.held === undefined && killedAt >= last.at - LATE_MS && killedAt <= last.at + 1000 ? last.from : null);
+    if (!at) return { held: false };
+    if (fake || !letGo) return { held: true };
+    try { return { held: (await letGo(...at))?.ok !== true }; } catch { return { held: true }; }
+  }
   // Stopped while the character was still on her way (last.at is when the step really acts): nothing was pressed yet.
   // Close to that moment it may have been (its line can be read a little late here), so the button is checked.
   if (killedAt < last.at - LATE_MS) return { held: false };

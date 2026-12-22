@@ -14,7 +14,7 @@ pub struct Uia {
     pub a: IUIAutomation,
     cr: IUIAutomationCacheRequest,
 }
-// The helper runs on one thread in the multithreaded apartment, where UI Automation's objects may be used freely.
+// The helper's threads are all in the multithreaded apartment, where UI Automation's objects may be used freely.
 unsafe impl Send for Uia {}
 unsafe impl Sync for Uia {}
 
@@ -444,6 +444,34 @@ pub fn value(el: &IUIAutomationElement) -> String {
 }
 pub fn live_rect(el: &IUIAutomationElement) -> Option<Rect> {
     Units::now().pt(unsafe { el.CurrentBoundingRectangle() }.ok()?)
+}
+/// The names of what is at a screen point and of what it sits in (three up): not whole paragraphs.
+pub fn names_at(x: i32, y: i32) -> Vec<String> {
+    let mut v = vec![];
+    unsafe {
+        let mut el = uia().a.ElementFromPoint(windows::Win32::Foundation::POINT { x, y }).ok();
+        let up = uia().a.ControlViewWalker().ok();
+        for _ in 0..4 {
+            let Some(e) = el else { break };
+            // A page's or window's title says what it is about, not what a spot in it does.
+            if e.CurrentControlType().is_ok_and(|c| c == UIA_WindowControlTypeId || c == UIA_DocumentControlTypeId) {
+                break;
+            }
+            if let Ok(n) = e.CurrentName() {
+                let n = n.to_string();
+                if !n.is_empty() && n.chars().count() <= 120 {
+                    v.push(n);
+                }
+            }
+            el = up.as_ref().and_then(|w| w.GetParentElement(&e).ok());
+        }
+    }
+    v
+}
+/// Everything in a window that a point lies in, by name: also what is hidden under the thing held there.
+pub fn names_under(w: &Win, x: f64, y: f64) -> Vec<String> {
+    let titles = [CT_DOCUMENT, UIA_WindowControlTypeId.0, UIA_PaneControlTypeId.0]; // a browser's panes carry the page's title
+    Tree::of_window(w).nodes.into_iter().filter(|n| !titles.contains(&n.ct) && !n.name.is_empty() && n.name.chars().count() <= 120 && n.r.is_some_and(|r| r.contains(x, y))).map(|n| n.name).collect()
 }
 pub fn is_focused(el: &IUIAutomationElement) -> bool {
     unsafe { el.CurrentHasKeyboardFocus() }.is_ok_and(|b| b.as_bool())

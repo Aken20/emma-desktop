@@ -96,6 +96,13 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
     let arg = |i: usize| args.get(i).map(String::as_str);
     match cmd {
         "--smoke" => smoke::run(),
+        // After Stop ended this helper in the middle of a drag: put what it held back where it was, and let go.
+        "letgo" => {
+            let at = |i: usize| arg(i).and_then(|v| v.parse::<i32>().ok());
+            let (Some(x), Some(y)) = (at(1), at(2)) else { fail("usage: letgo <x> <y>") };
+            let end = act::put_back(x, y, 3000);
+            out(json!({ "ok": end != act::Freed::Unsure, "released": end == act::Freed::Back }))
+        }
         "trusted" | "guide" | "screencheck" => out(json!({ "ok": false, "unsupported": true, "error": "Not needed on Windows." })),
         "windows" => {
             let front = win::front_pid();

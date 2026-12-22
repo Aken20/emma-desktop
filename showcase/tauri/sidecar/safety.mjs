@@ -118,6 +118,10 @@ function isKeynote(p, inner = false) {
 // even if it was asked to "show" it. Kept in sync with RISKY in hands/main.swift.
 export const RISKY_CLICK = /(?:^|[^\p{L}])(delete|remove|erase|destroy|wipe|reset|deactivate|close (my |your )?account|cancel (my |your |the )?(subscription|plan|membership|account|order)|unsubscribe|pay|purchase|buy|place (the |your )?order|checkout|check out|confirm (payment|order|purchase|transfer)|send|transfer|withdraw|uninstall|empty trash|discard|sign out|log out|logout|format|revoke|publish|eliminar|borrar|pagar|comprar|enviar|cerrar sesi[oó]n|supprimer|effacer|payer|acheter|envoyer|se d[eé]connecter|d[eé]connexion|l[oö]schen|entfernen|bezahlen|kaufen|senden|abmelden|excluir|apagar|terminar sess[aã]o|elimina|cancella|paga|acquista|invia|esci|verwijderen|betalen|kopen|verzenden|uitloggen|afmelden|padam|hapus|bayar|beli|hantar|kirim|log keluar|nyahlanggan)(?![\p{L}])|删除|刪除|移除|清空|支付|付款|购买|購買|发送|發送|退出登录|登出|注销|削除|消去|支払|購入|送信|ログアウト|退会|삭제|결제|구매|전송|보내기|로그아웃/iu;
 export const isRiskyClick = (label) => RISKY_CLICK.test(String(label ?? ''));
+// Dragging onto a bin deletes, and some buttons are slid instead of pressed ("Slide to pay"): either end of a drag
+// that reads like this needs a yes. Kept in sync with risky_drop in hands-win/src/logic.rs.
+const BIN = /(?:^|[^\p{L}])(trash|recycle bin|rubbish bin|rubbish|garbage|wastebasket|deleted|bin|gelöschte?|supprimés|eliminados|eliminati|excluídos|verwijderde?|papelera|corbeille|papierkorb|cestino|lixeira|prullenbak|tong sampah)(?![\p{L}])|回收站|资源回收筒|資源回收筒|废纸篓|垃圾桶|ごみ箱|ゴミ箱|휴지통|المحذوفات|المهملات|حذف|إرسال|دفع|شراء|تحويل/iu;
+export const isRiskyDrop = (label) => BIN.test(String(label ?? '')) || isRiskyClick(label);
 // Which kind of risky click a label is ("Delete post" → "delete"), so one yes can cover the same kind and no other.
 export function riskyKind(label) {
   const m = RISKY_CLICK.exec(String(label ?? ''));

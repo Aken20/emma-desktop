@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/gg-engine';
 import { z } from 'zod';
-import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen, scrollWay } from './pointing.mjs';
-import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
+import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen, carryWay, scrollWay } from './pointing.mjs';
+import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isRiskyDrop, isYes, riskyKind } from './safety.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
@@ -151,6 +151,7 @@ const actionsOff = `File edits and commands are switched off. Tell the user to t
 // "hands": the bundled helper that captures one window or area and reads/controls other apps (hands/main.swift on
 // macOS, hands-win on Windows; same commands and JSON). A .mjs one (a test's fake) runs on this Node.
 const HANDS = process.env.ROAMIES_HANDS || '';
+const CAN_DRAG = process.platform === 'win32'; // only hands-win has the drag step
 // On Linux the helper's window commands are Hyprland only. Without Hyprland, leave the helper's features off and
 // keep the app's own screenshots and the rest of the desktop working.
 // HANDS_OK: the hands tools are offered (on macOS always, so they can say what is missing; on Linux only on Hyprland).
@@ -399,14 +400,17 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const acting = args[0] === 'act' || (args[0] === 'wm' && !['list', 'monitors', 'workspaces'].includes(wmAction));
     if (acting) ui({ kind: 'hands', on: true });
     // While it acts, the Sidekick hops to where each step lands. Only the spot is passed on, never what is typed.
+    const spot = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isInteger);
     const onLine = acting ? (line) => {
       if (line[0] !== '@') return;
       let ev;
       try { ev = JSON.parse(line.slice(1)); } catch { return; }
       const lead = Number.isFinite(ev.lead) && ev.lead > 0 ? Math.min(ev.lead, 400) : 0;
-      if (ev.ev === 'step') lastStep = { do: ev.do, at: Date.now() + lead };
+      if (ev.ev === 'step') lastStep = { do: ev.do, at: Date.now() + lead, ...(ev.do === 'drag' && spot(ev.from) ? { from: ev.from } : {}) };
+      if (ev.ev === 'held' && lastStep && spot(ev.from)) lastStep.held = ev.from;
+      if (ev.ev === 'free' && lastStep) lastStep.held = null;
       if (ev.ev === 'borrow') ui({ kind: 'hands', borrow: true });
-      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}), ...(lead ? { lead, do: String(ev.do ?? ''), ...scrollWay(ev) } : {}) } });
+      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}), ...(lead ? { lead, do: String(ev.do ?? ''), ...scrollWay(ev) } : {}), ...carryWay(ev) } });
     } : undefined;
     // While the character comes over and touches each spot, the helper waits a moment for her before each step.
     const wait = acting ? handsLead() : 0;
@@ -416,10 +420,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       // missed: the run ended without doing what it was asked, so she must not look as if it worked.
       if (acting) ui({ kind: 'hands', on: false, ...(wait > 0 && !kill?.aborted && !worked(r) ? { missed: true } : {}) });
     }
-    if (kill?.aborted) {
+    if (kill?.aborted || r.err?.killed) {
       // Killed mid-run. A click that was under way may have left the mouse button held: let it go where that is
       // certain, else say so (handsstop.mjs).
-      const { held } = acting ? await afterKill({ fake: HANDS.endsWith('.mjs'), last: lastStep, killedAt }) : { held: false };
+      const { held } = acting ? await afterKill({ fake: HANDS.endsWith('.mjs'), last: lastStep, killedAt: killedAt || Date.now(), letGo: async (x, y) => JSON.parse((await runHands(['letgo', String(x), String(y)], { timeout: 5000 })).stdout.trim().split('\n').pop()) }) : { held: false };
+      if (!kill?.aborted) throw Object.assign(new Error(`The app took too long, so I stopped there.${held ? ' A click was under way, so a mouse button may be held: clicking once clears it.' : ''}`), { held });
       throw Object.assign(new Error(held ? `${STOPPED} A click was under way, so a mouse button may be held: clicking once clears it.` : STOPPED), { held });
     }
     // The helper always ends with a line of JSON, its failures too. Without one it crashed or never started (#238:
@@ -434,7 +439,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         throw new Error('Accessibility is off for Emma, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Emma there, then ask again. Tell the user exactly that, briefly.');
       }
       // done: what the helper finished before the step that failed (fast_act reports it).
-      throw Object.assign(new Error(res.error || 'That did not work.'), { done: res.done });
+      throw Object.assign(new Error(res.error || 'That did not work.'), { done: res.done, ...(res.ask ? { ask: res.ask, at: res.at, window: res.window, switched: res.switched } : {}) });
     }
     return res;
   }
@@ -625,7 +630,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     ink.watch.unref?.();
   }
   // Steps that change what a window shows: the agent doing one is the screen changing under a drawing.
-  const CHANGING = new Set(['click', 'click_text', 'press_button', 'key', 'click_at', 'choose', 'hover', 'tab', 'workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename']);
+  const CHANGING = new Set(['click', 'click_text', 'press_button', 'key', 'click_at', 'choose', 'hover', 'drag', 'tab', 'workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename']);
   const agentChangesScreen = () => { if (windowBound() && !ink.active) screenChanged('agent'); };
   const toClipboard = (text) => copyText(text, askShell);
   // How each kind of place is found. retry: just after a click, when a menu or dialog may still be opening.
@@ -984,7 +989,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       },
       {
         name: 'act_in_app',
-        description: "Batch a whole app task as ordered steps. {do:'click_text', text}: visible words, no read_window. {do:'fill', field, text}: label, placeholder or id; replaces and verifies (never click label then type). {do:'choose', field, option}: dropdown, menu, search box or picker; never scroll options. {do:'hover', text, near} (or id or x,y) rests the pointer to show hidden controls; click_text them in this call. {do:'scroll', direction, amount, text or id}: only for lazy loading; to_end:true until feed stops. Existing content needs no scrolling for click_text, fill or draw. Other do values and fields: click (id), key (key: return/tab/escape), type (text, only in focused field), click_at (x,y screenshot pixels, last resort), wait (seconds). Browser: tab (text, workspace + index or control id; not sidebar), workspace (name; reports active tab), open_tab (url, workspace), close_tab (text|url|index, workspace), move_tab (same plus to; reopens there), workspace_create (name), workspace_rename (workspace, name). near: distinguish duplicates by nearby author or words. Dates: fill in page format; if calendar opens choose month and year then click_text day. Use open for URLs, never address bar; open site search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). Verify from result (fresh ids and values), not read_window. All items: to_end if lazy, one read_window, one batch with near; never survey by scrolling/screenshots. Never pay, send or delete unless asked for exactly that; pointing isn't clicking. Requested delete/pay/send/sign-out clicks prompt for approval themselves; call directly.",
+        description: `Batch a whole app task as ordered steps. {do:'click_text', text}: visible words, no read_window. {do:'fill', field, text}: label, placeholder or id; replaces and verifies (never click label then type). {do:'choose', field, option}: dropdown, menu, search box or picker; never scroll options. {do:'hover', text, near} (or id or x,y) rests the pointer to show hidden controls; click_text them in this call. {do:'scroll', direction, amount, text or id}: only for lazy loading; to_end:true until feed stops. Existing content needs no scrolling for click_text, fill or draw. Other do values and fields: click (id), key (key: return/tab/escape), type (text, only in focused field), click_at (x,y screenshot pixels, last resort), wait (seconds). ${CAN_DRAG ? "{do:'drag', text (near) or id or x,y; to_text or to_id or to_x,to_y}: holds the real mouse and carries one thing to another place in the same window (a card, a file, a slider's handle), only when asked to move it and no menu, key or set does it; both ends must show; check the result. " : ''}Browser: tab (text, workspace + index or control id; not sidebar), workspace (name; reports active tab), open_tab (url, workspace), close_tab (text|url|index, workspace), move_tab (same plus to; reopens there), workspace_create (name), workspace_rename (workspace, name). near: distinguish duplicates by nearby author or words. Dates: fill in page format; if calendar opens choose month and year then click_text day. Use open for URLs, never address bar; open site search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). Verify from result (fresh ids and values), not read_window. All items: to_end if lazy, one read_window, one batch with near; never survey by scrolling/screenshots. Never pay, send or delete unless asked for exactly that; pointing isn't clicking. Requested delete/pay/send/sign-out clicks prompt for approval themselves; call directly.`,
         parameters: z.object({
           target: z.string().optional(),
           // Steps sent as JSON text (or near-JSON, #240), or one step on its own, as some free models do (#159), are read
@@ -992,10 +997,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           steps: z.preprocess((v) => { const x = unjson(v); return x && typeof x === 'object' && !Array.isArray(x) ? [x] : x; }, z.array(z.object({
             // read_window and take_screenshot aren't steps (the result already shows the window), but models put them
             // in anyway; they're dropped instead of failing the whole call.
-            do: z.enum(['click_text', 'fill', 'choose', 'scroll', 'set', 'focus', 'click', 'type', 'key', 'click_at', 'hover', 'wait', 'tab', 'workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename', 'read_window', 'take_screenshot', 'screenshot']),
+            do: z.enum(['click_text', 'fill', 'choose', 'scroll', 'set', 'focus', 'click', 'type', 'key', 'click_at', 'hover', 'drag', 'wait', 'tab', 'workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename', 'read_window', 'take_screenshot', 'screenshot']),
             id: z.number().int().optional(), field: z.string().optional(), text: z.string().optional(), option: z.string().optional(), near: z.string().optional(),
             key: z.string().optional(), direction: z.enum(['down', 'up', 'left', 'right']).optional(), amount: z.number().int().optional(), to_end: z.boolean().optional(),
             x: z.number().optional(), y: z.number().optional(), seconds: z.number().optional(),
+            to_text: z.string().optional(), to_id: z.number().int().optional(), to_x: z.number().optional(), to_y: z.number().optional(),
             workspace: z.string().optional(), index: z.number().int().optional(), url: z.string().optional(), to: z.string().optional(), name: z.string().optional(), current: z.string().optional(),
           })).min(1, ARRAYS_ONLY).max(40, ARRAYS_ONLY)),
         }),
@@ -1006,6 +1012,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // Only reading steps (models sometimes send read_window here): read the window instead of failing the call.
           if (!steps.length) return readWindow(asked);
           if (!allowActions()) throw new Error(actionsOff);
+          if (!CAN_DRAG && steps.some((s) => s.do === 'drag')) throw new Error('Dragging in an app only works on Windows so far. Nothing was done.');
           if (steps.some((s) => CHANGING.has(s.do))) agentChangesScreen();
           // "Type a web address into the browser's bar and press Return" is just opening a link: do that directly
           // (instant, and nothing can land in the wrong field) instead of clicking the bar and typing.
@@ -1018,12 +1025,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const sameApp = lastRead?.turn === turn && (asked === 'front' || (lastRead.app ?? '').toLowerCase().includes(asked.toLowerCase()) || (asked.toLowerCase() === 'browser'));
           const t = sameApp ? `window:${lastRead.win}` : asked;
           // Ids up to the first click (or hover) come from read_window; after one the helper re-reads the page itself.
-          const firstClick = steps.findIndex((s) => ['click', 'click_text', 'hover'].includes(s.do));
+          const firstClick = steps.findIndex((s) => ['click', 'click_text', 'hover', 'drag'].includes(s.do));
           const upTo = firstClick < 0 ? steps.length : firstClick + 1;
           const spec = t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
-          const live = steps.slice(0, upTo).some((s) => s.id != null) ? await liveControls(spec) : null;
+          const live = steps.slice(0, upTo).some((s) => s.id != null || s.to_id != null) ? await liveControls(spec) : null;
           // A point from an old screenshot can be in the wrong window: take a fresh one when it may not match.
-          const wantsPoint = steps.some((s) => (s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null);
+          const wantsPoint = steps.some((s) => ((s.do === 'click_at' || s.do === 'hover' || s.do === 'drag') && s.x != null && s.y != null) || (s.do === 'drag' && s.to_x != null && s.to_y != null));
           if (wantsPoint) {
             let targetWin = null;
             if (t.startsWith('window:')) targetWin = t.slice(7);
@@ -1039,7 +1046,25 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
           const mapped = [];
           for (const [i, s] of steps.entries()) {
-            if ((s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null) { const [x, y] = await shotPoint(s.x, s.y); mapped.push({ ...s, x, y, global: true, rel: [s.x, s.y] }); }
+            if (s.do === 'drag') {
+              // Both ends: a spot in the screenshot, a control by id, or visible words (which the helper finds).
+              const d = { ...s };
+              delete d.approved; delete d.confirmed; delete d.ask; // only the person's answer below gives these
+              for (const pre of ['', 'to_']) {
+                // One way to say each end, in the order the helper reads them, so nothing else in the step can mislead.
+                const [text, id, x, y] = ['text', 'id', 'x', 'y'].map((k) => pre + k), spot = s[x] != null && s[y] != null;
+                delete d[`${pre}label`]; delete d[`${pre}global`];
+                if (spot || s[id] != null) { delete d[text]; if (!pre) delete d.near; }
+                if (spot) { [d[x], d[y]] = await shotPoint(s[x], s[y]); d[`${pre}global`] = true; delete d[id]; }
+                else {
+                  delete d[x]; delete d[y];
+                  if (s[id] != null && live && i < upTo) { const c = live(s[id]); d[id] = c.id; d[`${pre}label`] = c.label ?? ''; }
+                }
+              }
+              // The helper looks at what is really at both ends and asks when it reads risky; words that do ask anyway.
+              if ([d.text, d.label, d.to_text, d.to_label].some(isRiskyDrop)) d.ask = true;
+              mapped.push(d);
+            } else if ((s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null) { const [x, y] = await shotPoint(s.x, s.y); mapped.push({ ...s, x, y, global: true, rel: [s.x, s.y] }); }
             else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label }); }
             else mapped.push(s);
           }
@@ -1048,6 +1073,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const appName = sameApp && lastRead.app ? lastRead.app : asked;
           const inThisPlan = new Set(); // one plan acts in one window, so its own steps share an Allow even when the app isn't known yet
           for (const s of mapped) {
+            if (s.do === 'drag') continue; // asked about below, once the helper has seen what is there
             const label = s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : null;
             if (label && isRiskyClick(label)) {
               const kind = riskyKind(label);
@@ -1069,7 +1095,38 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // macOS and Windows ids are numbers; Linux (Hyprland) ids are hex strings. Keep each helper's shape.
           const winId = t.startsWith('window:') ? t.slice(7) : '';
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: /^\d+$/.test(winId) ? Number(winId) : winId } : { app: t }) };
-          const act = () => hands('act', JSON.stringify(plan), ...(ctx?.signal ? [ctx.signal] : []));
+          const before = []; // done in earlier rounds
+          const act = async () => {
+            for (let tries = 0; ;) {
+              try {
+                const res = await hands('act', JSON.stringify(plan), ...(ctx?.signal ? [ctx.signal] : []));
+                return before.length ? { ...res, done: [...before, ...(Array.isArray(res.done) ? res.done : [])] } : res;
+              } catch (err) {
+                // A drag onto a bin and the like: the helper stopped before it and said what is really at both ends. The
+                // person is asked about exactly that, each time, and it only goes on if the same is still there.
+                const q = err?.ask, step = q && plan.steps[err.at];
+                tries = step?.approved ? tries + 1 : 1;
+                if (step?.do !== 'drag' || tries > 3) {
+                  // Taken up again after a yes: what ran before must be known, or it would be done twice.
+                  const ran = plan.first == null ? [] : [...before, ...(Array.isArray(err?.done) ? err.done : [])];
+                  if (ran.length) err.message += ` Done before it, so don't repeat: ${ran.join(', ')}.`;
+                  throw err;
+                }
+                const say = (l) => String(l ?? '').replace(/\s+/g, ' ').slice(0, 60), from = q.from?.[0], to = q.to?.[0];
+                const also = (q.risky ?? []).filter((l) => l !== from && l !== to).map((l) => `"${say(l)}"`).join(', ');
+                if (Array.isArray(err.done)) before.push(...err.done);
+                if (!(await confirm(`Drag "${say(from) || 'something without a name'}" to "${say(to) || 'a spot without a name'}"${also ? ` (it says ${also} there)` : ''}${appName === 'front' ? '' : ` in ${appName}`}? It could delete, pay, send or sign out.`, ctx))) {
+                  throw new Error(`${userName} said no, so I didn't drag it, and nothing after it ran.${before.length ? ` Done before it: ${before.join(', ')}.` : ''}`);
+                }
+                plan.steps = [{ ...step, approved: q }, ...plan.steps.slice(err.at + 1)];
+                plan.first = (plan.first ?? 0) + err.at;
+                if (err.switched) plan.switched = true;
+                plan.window = err.window; delete plan.app;
+              }
+            }
+          };
+          // Ids and spots belong to one window: a drag by them never goes to another.
+          const pinned = mapped.some((s) => s.do === 'drag' && (s.id ?? s.to_id ?? s.x ?? s.to_x) != null);
           let res;
           try {
             try { res = await act(); }
@@ -1077,7 +1134,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
               // The app isn't open yet: open it (the same check as the open tool) and go on, instead of a round trip.
               if (plan.app && /No matching window/.test(String(err?.message ?? err)) && await launchApp(plan.app, hands)) { res = await act(); return finish(res); }
               // The window read earlier closed (a date picker or popup): use the app's front window instead.
-              if (!plan.window || !/No matching window/.test(String(err?.message ?? err))) throw err;
+              if (pinned || before.length || plan.steps[0]?.approved || !plan.window || !/No matching window/.test(String(err?.message ?? err))) throw err;
               delete plan.window;
               if (asked !== 'front' && lastRead?.app) plan.app = lastRead.app;
               res = await act();

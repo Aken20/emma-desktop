@@ -628,8 +628,12 @@
         const [x, y, w, h] = m.step.bounds, o = Roamie.origin ?? { x: 0, y: 0 }, px = x + w / 2 - o.x, py = y + h / 2 - o.y;
         // A spot on another display isn't this overlay's to show.
         if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) {
-          const herself = m.step.lead > 0 && hand?.body?.({ x: x - o.x, y: y - o.y, w, h, do: m.step.do, dir: m.step.dir, lead: m.step.lead, hover: !!m.step.hover });
-          if (!herself) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
+          const herself = m.step.lead > 0 && hand?.body?.({ x: x - o.x, y: y - o.y, w, h, do: m.step.do, dir: m.step.dir, lead: m.step.lead, hover: !!m.step.hover, ...(m.step.drop ? { drop: [m.step.drop[0] - o.x, m.step.drop[1] - o.y, m.step.drop[2], m.step.drop[3]], carry: m.step.carry, grip: m.step.grip } : {}) });
+          if (!herself) {
+            hand?.begin(); hand?.at(px, py, { tap: !m.step.hover });
+            // A drag: the disc follows once what is held has arrived.
+            if (m.step.drop) { const [dx, dy, dw, dh] = m.step.drop; setTimeout(() => { if (handsBusy) hand?.at(dx + dw / 2 - o.x, dy + dh / 2 - o.y, { tap: true }); }, (m.step.lead || 0) + m.step.grip + m.step.carry); }
+          }
         }
       } else if (m.borrow) { if (!hand?.canBody) hand?.begin(); }
       else { handsBusy = !!m.on; bodyWord(true); if (handsBusy) { Roamie.remiBody?.putDown?.(); hand?.fresh?.(); setHot(false); } else hand?.end({ missed: !!m.missed }); }

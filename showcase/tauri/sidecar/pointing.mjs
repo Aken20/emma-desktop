@@ -80,6 +80,11 @@ export function readProblem(read, windowId, turn) {
   return null;
 }
 
+// Where a drag step carries what it holds, for the character's hand: a rectangle and two times, numbers only.
+export function carryWay(step) {
+  const d = step?.do === 'drag' ? step.drop : null, ok = (n) => Number.isFinite(n) && n >= 0 && n <= 5000;
+  return Array.isArray(d) && d.length === 4 && d.every(Number.isFinite) && ok(step.carry) && ok(step.grip) ? { drop: d, carry: step.carry, grip: step.grip } : {};
+}
 // Which way a scroll step goes, for the character's hand: one of these fixed words, never text from an app.
 const WAYS = ['up', 'down', 'left', 'right'].flatMap((d) => [d, `${d} to the end`]);
 export const scrollWay = (step) => { const dir = step?.do === 'scroll' ? WAYS.find((w) => w === step.label) : null; return dir ? { dir } : {}; };

@@ -130,6 +130,13 @@
         yield* over(0.18, (u) => { const k = (0.5 - ease(u)) * 44; me.to = [x + vx * k, y + vy * k]; me.reach = 1 - Math.sin(u * PI) * 0.22; });
       }
     }
+    else if (s.drop) {
+      // Holding something: her finger goes where the mouse takes it, the way the helper moves it (carry_at), and she with it.
+      const [dx, dy, dw, dh] = s.drop, x1 = dx + dw / 2, y1 = dy + dh / 2, sec = s.carry / 1000; let u0 = 0;
+      yield* over(s.grip / 1000, () => { me.to = [x, y]; });
+      yield* over(sec, (u) => { const k = u * u * (3 - 2 * u); chase(lerp(x, x1, k), lerp(y, y1, k), (u - u0) * sec); u0 = u; });
+      yield* over(0.16, () => chase(x1, y1, 0.016)); rings.push({ x: x1, y: y1, t: 0 }); R.sfx?.play?.('pip');
+    }
     else yield* over(0.14, (u) => { me.to = [x + away * 6 * u, y]; });
     if (TYPES.has(s.do)) {
       yield* over(0.16, (u) => { me.reach = 1 - u; me.keys = u; });
@@ -157,16 +164,17 @@
     if (!drawing()) { f(1); return Promise.resolve(); }
     settle(); return new Promise((res) => { pen.done = res; run((function* () { yield* over(sec / pen.speed, f); settle(); })()); });
   }
-  function follow(dt) {
-    if (pen.idle) pen.tip = pen.idle(t - pen.at);
-    const [x, y] = pen.tip, to = stand(x, y, me.side), k = 1 - Math.exp(-dt * 16), away = to.side === 'right' ? 1 : -1;
+  function follow(dt) { if (pen.idle) pen.tip = pen.idle(t - pen.at); chase(...pen.tip, dt); }
+  // Her finger on a point that moves, and she after it.
+  function chase(x, y, dt) {
+    const to = stand(x, y, me.side), k = 1 - Math.exp(-dt * 16), away = to.side === 'right' ? 1 : -1;
     if (to.side !== me.side) { me.side = to.side; me.reach = 0; }
     me.x += (to.x - me.x) * k; me.y += (to.y - me.y) * k;
     // Never so far behind that her finger comes off the line.
     const sx = me.x - away * H * OUT, sy = me.y - H * SHOULDER, d = Math.hypot(x - sx, y - sy), max = H * REACH;
     if (d > max) { me.x += (x - sx) * (1 - max / d); me.y += (y - sy) * (1 - max / d); }
     me.reach += (1 - me.reach) * (1 - Math.exp(-dt * 14)); me.yaw += (-away * 0.42 - me.yaw) * k;
-    me.look = me.to = pen.tip; me.hide = to.hide; me.air = me.y < area().b - 4;
+    me.look = me.to = [x, y]; me.hide = to.hide; me.air = me.y < area().b - 4;
   }
   function* appear(x, y) {
     if (me.show > 0) { const s0 = me.show, r0 = me.reach; puff(me.x, me.y - me.hop - H * 0.45); yield* over(0.12, (u) => { me.show = s0 * (1 - u); me.reach = r0 * (1 - u); }); }

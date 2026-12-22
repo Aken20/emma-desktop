@@ -193,6 +193,15 @@ console.log('safety tests: passed');
   console.log('risky click tests: passed');
 }
 
+// Dragging something onto a bin deletes it: either end of a drag that reads like one needs a yes, in any language.
+{
+  const { isRiskyDrop } = await import('../safety.mjs');
+  for (const l of ['Trash', 'Trash, 3 items', 'Recycle Bin', 'Bin', 'Bin (3)', 'Move to bin', 'Deleted Items', 'Papierkorb', 'Gelöschte Elemente', 'Éléments supprimés', 'Corbeille', 'إرسال', 'سلة المحذوفات', '回收站', 'ゴミ箱', 'Slide to pay', 'Delete'])
+    assert.ok(isRiskyDrop(l), `dropping on "${l}" needs a yes`);
+  for (const l of ['Done', 'Documents', 'In progress', 'Volume', 'Cabinet', 'Binders', 'Archive', '', null, undefined]) assert.ok(!isRiskyDrop(l), `"${l}" is a normal place`);
+  console.log('risky drop tests: passed');
+}
+
 // The activity log never keeps what was typed into forms or files, only its length.
 {
   const { redactArgs } = await import('../safety.mjs');
