@@ -133,6 +133,8 @@ pub struct Source {
     #[cfg(any(windows, target_os = "linux"))]
     _stream: Option<cpal::Stream>,
     stop: Arc<AtomicBool>,
+    /// A Bluetooth headset's: see Keeper.
+    pub bluetooth: bool,
 }
 
 impl Drop for Source {
@@ -179,6 +181,7 @@ pub fn play_file(path: &Path, mut sink: Sink) -> Result<Source, String> {
         #[cfg(any(windows, target_os = "linux"))]
         _stream: None,
         stop,
+        bluetooth: false,
     })
 }
 
@@ -254,9 +257,76 @@ pub fn has_input() -> bool {
     false
 }
 
+/// The picked mic while it's plugged in, else the default.
+#[cfg(any(windows, target_os = "linux"))]
+fn device() -> Result<cpal::Device, MicError> {
+    use cpal::traits::HostTrait;
+    let host = cpal::default_host();
+    let chosen = CHOSEN.lock().unwrap().clone();
+    let picked = chosen.and_then(|want| host.input_devices().ok()?.find(|d| name_of(d).as_deref() == Some(want.as_str())));
+    picked.or_else(|| host.default_input_device()).ok_or_else(|| MicError::new("missing", "no default input device"))
+}
+
+/// Laptops whose sound chip handles Bluetooth itself (Intel's) don't say a headset is on Bluetooth, but its mic then
+/// records in a phone's format: one channel, at most 32 kHz. A wired mic taken for one only stays on a little longer.
+#[cfg(any(windows, target_os = "linux", test))]
+pub fn is_bluetooth(says_so: bool, channels: u16, rate: u32) -> bool {
+    says_so || (channels == 1 && rate <= 32_000)
+}
+
+/// Keeps a Bluetooth headset's mic on, and throws away what it hears. Such a headset plays in a phone's quality while its
+/// mic is on and in full quality while it's off, and the change takes a few seconds in which sound is broken: turning the
+/// mic off just before Roamies answers spoiled the first words.
+pub struct Keeper {
+    #[cfg(any(windows, target_os = "linux"))]
+    _stream: Option<cpal::Stream>,
+    lost: Arc<AtomicBool>,
+}
+
+impl Keeper {
+    /// The headset went away, or changed: this one is of no more use.
+    pub fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub fn pretend() -> (Keeper, Arc<AtomicBool>) {
+        let lost = Arc::new(AtomicBool::new(false));
+        let keeper = Keeper {
+            #[cfg(any(windows, target_os = "linux"))]
+            _stream: None,
+            lost: lost.clone(),
+        };
+        (keeper, lost)
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub fn keep_mic() -> Result<Keeper, MicError> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
+    let dev = device()?;
+    let supported = dev.default_input_config().map_err(open_failed)?;
+    let format = supported.sample_format();
+    let lost = Arc::new(AtomicBool::new(false));
+    let gone = lost.clone();
+    let failed = move |e: cpal::Error| {
+        if mic_problem(&e, false).is_some() {
+            gone.store(true, Ordering::Relaxed);
+        }
+    };
+    let stream = dev.build_input_stream_raw(supported.into(), format, |_, _| {}, failed, None).map_err(open_failed)?;
+    stream.play().map_err(open_failed)?;
+    Ok(Keeper { _stream: Some(stream), lost })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn keep_mic() -> Result<Keeper, MicError> {
+    Err(MicError::new("failed", "the microphone is only wired up on Windows and Linux"))
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 pub fn open_mic(mut sink: Sink) -> Result<Source, MicError> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::{DeviceTrait, StreamTrait};
     use cpal::{FromSample, SampleFormat, SizedSample, I24, U24};
 
     fn build<T>(dev: &cpal::Device, cfg: cpal::StreamConfig, mut sink: Sink, err_tx: Sender<Ev>) -> Result<cpal::Stream, cpal::Error>
@@ -281,12 +351,13 @@ pub fn open_mic(mut sink: Sink) -> Result<Source, MicError> {
         )
     }
 
-    // The picked mic while it's plugged in, else the default.
-    let host = cpal::default_host();
-    let chosen = CHOSEN.lock().unwrap().clone();
-    let picked = chosen.and_then(|want| host.input_devices().ok()?.find(|d| name_of(d).as_deref() == Some(want.as_str())));
-    let dev = picked.or_else(|| host.default_input_device()).ok_or_else(|| MicError::new("missing", "no default input device"))?;
+    let dev = device()?;
     let supported = dev.default_input_config().map_err(open_failed)?;
+    let bluetooth = is_bluetooth(
+        dev.description().is_ok_and(|d| d.interface_type() == cpal::InterfaceType::Bluetooth),
+        supported.channels(),
+        supported.sample_rate(),
+    );
     sink.start(supported.sample_rate(), supported.channels() as usize);
     let err_tx = sink.tx.clone();
     let format = supported.sample_format();
@@ -309,7 +380,7 @@ pub fn open_mic(mut sink: Sink) -> Result<Source, MicError> {
     .map_err(open_failed)?;
     stream.play().map_err(open_failed)?;
     log("microphone on");
-    Ok(Source { _stream: Some(stream), stop: Arc::new(AtomicBool::new(false)) })
+    Ok(Source { _stream: Some(stream), stop: Arc::new(AtomicBool::new(false)), bluetooth })
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -320,6 +391,14 @@ pub fn open_mic(_sink: Sink) -> Result<Source, MicError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bluetooth_mic_is_known_by_name_or_by_its_phone_format() {
+        assert!(is_bluetooth(true, 2, 48_000));
+        assert!(is_bluetooth(false, 1, 16_000), "behind an Intel sound chip");
+        assert!(!is_bluetooth(false, 2, 48_000), "a laptop's own");
+        assert!(!is_bluetooth(false, 1, 48_000), "a USB mic");
+    }
 
     #[test]
     fn resamples_48k_to_16k_in_any_chunking() {

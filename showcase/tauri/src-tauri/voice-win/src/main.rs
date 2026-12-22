@@ -27,7 +27,7 @@ mod keys;
 mod onnx;
 mod wake;
 
-use audio::{MicError, Sink, Source};
+use audio::{Keeper, MicError, Sink, Source};
 use parakeet_rs::{ExecutionConfig, ParakeetTDT, Transcriber};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -162,6 +162,8 @@ const VOICE_ONSET: f64 = 0.15;
 // Hands-free, a take also ends once this much more sound came in without new words: steady noise or a voice in the
 // background can keep the level up, but it doesn't keep adding to what was said (#64).
 const STALE_ENDS: f64 = 4.0;
+// How long a Bluetooth mic is kept on after its last use, seconds (the words are read and the request starts meanwhile).
+const KEEP_GAP: f64 = 6.0;
 // Wake listening keeps this much sound while nobody talks, and starts what's said this far before the voice was heard.
 const WAKE_KEEP: f64 = 0.5;
 const WAKE_PREROLL: f64 = 0.3;
@@ -233,6 +235,11 @@ struct Voice {
     take: u64,
     buf: Arc<Mutex<Vec<f32>>>,
     source: Option<Source>,
+    // A Bluetooth headset's mic, kept on while Roamies answers (audio::Keeper); when the mic was last in use; when to
+    // try again after it couldn't be kept.
+    keep: Option<Keeper>,
+    keep_at: f64,
+    keep_retry_at: f64,
     engine: Option<Sender<Job>>,
     engine_error: Option<String>,
     reading: bool,
@@ -289,6 +296,9 @@ impl Voice {
             take: 0,
             buf: Arc::new(Mutex::new(Vec::new())),
             source: None,
+            keep: None,
+            keep_at: 0.0,
+            keep_retry_at: 0.0,
             engine,
             engine_error: None,
             reading: false,
@@ -337,6 +347,7 @@ impl Voice {
     fn tick(&mut self) {
         let now = self.now();
         self.tick_keys(now, keys::held());
+        self.tick_keep(now);
         self.ink.set_armed(matches!(self.phase, Phase::Armed | Phase::Holding), now);
         self.ink.follow(now);
         match self.phase {
@@ -510,6 +521,45 @@ impl Voice {
 
     fn stop_audio(&mut self) {
         self.source = None;
+    }
+
+    // A Bluetooth headset's mic stays on from the first use until Roamies has answered (KEEP_GAP covers the moment
+    // between a take and the answer to it).
+    fn tick_keep(&mut self, now: f64) {
+        if self.keep.as_ref().is_some_and(Keeper::lost) {
+            self.keep = None;
+            self.keep_retry_at = now + 5.0;
+        }
+        match &self.source {
+            Some(s) => {
+                self.keep_at = now;
+                if s.bluetooth && self.keep.is_none() && now >= self.keep_retry_at {
+                    match self.open_keeper() {
+                        Ok(k) => {
+                            log("keeping the headset's mic on until Roamies has answered");
+                            self.keep = Some(k);
+                        }
+                        Err(e) => {
+                            log(&format!("couldn't keep the headset's mic on: {} ({})", e.detail, e.reason));
+                            self.keep_retry_at = now + 5.0;
+                        }
+                    }
+                }
+            }
+            None if self.keep.is_some() && !self.wake_hold && now - self.keep_at > KEEP_GAP => {
+                log("headset's mic off");
+                self.keep = None;
+            }
+            None => {}
+        }
+    }
+
+    fn open_keeper(&self) -> Result<Keeper, MicError> {
+        #[cfg(test)]
+        if self.test_audio.is_some() {
+            return Ok(Keeper::pretend().0);
+        }
+        audio::keep_mic()
     }
 
     // While listening: re-read the whole take now and then, for live text and pause detection.
@@ -881,6 +931,7 @@ impl Voice {
                     if *chosen != id {
                         *chosen = id;
                         drop(chosen);
+                        self.keep = None; // the old one's
                         self.stop_wake();
                     }
                 }
@@ -1293,6 +1344,44 @@ mod tests {
         wake_cmd(&mut v, "wake", false);
         assert_eq!(v.phase, Phase::Idle);
         assert!(v.source.is_none());
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn a_bluetooth_mic_stays_on_while_roamies_answers_but_hears_nothing() {
+        let (mut v, _jobs, wav) = voice();
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        assert!(v.keep.is_none(), "any other mic is simply closed");
+        v.source.as_mut().unwrap().bluetooth = true;
+        v.tick();
+        assert!(v.keep.is_some());
+        wake_cmd(&mut v, "wake_hold", true);
+        let now = v.now();
+        v.tick_keep(now + 60.0);
+        assert!(v.source.is_none() && v.keep.is_some(), "on, however long the answer is, with nothing listening");
+        assert_eq!(v.phase, Phase::Idle);
+        wake_cmd(&mut v, "wake", false);
+        wake_cmd(&mut v, "wake_hold", false);
+        v.tick_keep(now + 1.0);
+        assert!(v.keep.is_some(), "the answer to a take may still be coming");
+        v.tick_keep(now + KEEP_GAP + 1.0);
+        assert!(v.keep.is_none(), "off when nobody needs it");
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn a_kept_mic_is_let_go_when_it_is_lost_or_another_is_picked() {
+        let (mut v, _jobs, wav) = voice();
+        let (keeper, lost) = Keeper::pretend();
+        v.keep = Some(keeper);
+        lost.store(true, std::sync::atomic::Ordering::Relaxed);
+        v.tick_keep(1.0);
+        assert!(v.keep.is_none());
+        v.keep = Some(Keeper::pretend().0);
+        v.handle(Ev::Cmd(json!({ "cmd": "mic", "id": "Another mic" })));
+        assert!(v.keep.is_none());
+        v.handle(Ev::Cmd(json!({ "cmd": "mic", "id": "" })));
         let _ = std::fs::remove_file(wav);
     }
 
