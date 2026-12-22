@@ -12,8 +12,24 @@ export function onlyFrom(value) {
   return typeof value === 'string' && SLUG.test(value) ? value : DEFAULT_ONLY;
 }
 
-/** Extra options for an Agent: for OpenRouter, the one company that may answer, and no falling back to another. */
-export function routeOptions(provider, only = onlyFrom(process.env.EMMA_OPENROUTER_ONLY)) {
-  if (provider !== 'openrouter' || !only) return {};
-  return { providerOptions: { provider: { only: [only], allow_fallbacks: false } } };
+/**
+ * Whether models reached through OpenRouter answer without reasoning first. Off unless settings.json says
+ * `openrouterReasoning: 'on'`, which gives the choice back to each model's Effort setting. Reasoning makes a reply
+ * slower and dearer, and some models reason by default unless told not to.
+ * The sidecar puts the setting in EMMA_OPENROUTER_REASONING for background agents, as above.
+ */
+export const reasoningFrom = (value) => (value === 'on' ? 'on' : 'off');
+export const noReasoning = (provider, setting = reasoningFrom(process.env.EMMA_OPENROUTER_REASONING)) => provider === 'openrouter' && setting !== 'on';
+
+/**
+ * Extra options for an Agent. For OpenRouter: the one company that may answer, with no falling back to another,
+ * and reasoning switched off in so many words, since leaving the level out lets a model reason by default.
+ */
+export function routeOptions(provider, only = onlyFrom(process.env.EMMA_OPENROUTER_ONLY), reasoning = reasoningFrom(process.env.EMMA_OPENROUTER_REASONING)) {
+  if (provider !== 'openrouter') return {};
+  const extra = {
+    ...(only ? { provider: { only: [only], allow_fallbacks: false } } : {}),
+    ...(reasoning !== 'on' ? { reasoning: { enabled: false } } : {}),
+  };
+  return Object.keys(extra).length ? { providerOptions: extra } : {};
 }

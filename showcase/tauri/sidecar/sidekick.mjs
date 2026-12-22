@@ -4,7 +4,7 @@
 //
 // in:  {type:'menu', id} {type:'answer', id, text} {type:'ui_ready'}
 // out: {type:'menu', items} {type:'ui', msg} {type:'overlays', ids}
-import { onlyFrom, routeOptions } from './openrouting.mjs';
+import { noReasoning, onlyFrom, reasoningFrom, routeOptions } from './openrouting.mjs';
 import { CONFIG_PATH, DATA_DIR, ROAMIES_DIR } from './datadir.mjs';
 import { ApiChat, chatHistory, LOAD_TOOLS } from './chat.mjs';
 import { updateModelPicks } from './models.mjs';
@@ -221,6 +221,7 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
   // Which company answers OpenRouter requests (openrouting.mjs); background agents inherit it.
   process.env.EMMA_OPENROUTER_ONLY = onlyFrom(config.openrouterOnly);
+  process.env.EMMA_OPENROUTER_REASONING = reasoningFrom(config.openrouterReasoning);
   // Before voices were per look: the one picked becomes the current look's.
   for (const [one, each] of [['geminiVoice', 'geminiVoices'], ['studioVoice', 'studioVoices']]) {
     if (!(one in config)) continue;
@@ -1047,6 +1048,7 @@ const CHAT_THINKING = process.env.ROAMIES_THINKING === 'off' ? null : process.en
 // How hard a model thinks: the effort set for its slot (the default, a heavy job, a backup), within what it supports.
 const levelsOf = (provider, model) => { try { return [...getSupportedThinkingLevels(provider, model)]; } catch { return []; } };
 function thinkingFor(slot, provider, model) {
+  if (noReasoning(provider)) return undefined; // openrouting.mjs: off for OpenRouter unless settings say otherwise
   const m = getModel(model);
   if (!m?.supportsThinking) return undefined; // Includes per-model overrides registered by local.mjs.
   const setting = config.efforts?.[slot] ?? '', supported = levelsOf(provider, model);

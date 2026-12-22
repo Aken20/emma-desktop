@@ -1,7 +1,7 @@
 // Side calls next to the conversation: folding old turns into a summary, the memory pass that learns
 // lasting facts about the user, and the skill pass that keeps a how-to from a request that took many steps. One tool-less turn each, on the cheaper summary model, on this computer's
 // own sign-in. What comes back is redacted and checked before anything is stored.
-import { routeOptions } from './openrouting.mjs';
+import { noReasoning, routeOptions } from './openrouting.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { REDACTION_MARKER, environmentSecrets, redactText } from '@kenkaiiii/gg-ai';
 import { getLowestThinkingLevel, getModel, getSummaryModel } from '@kenkaiiii/gg-core';
@@ -22,6 +22,7 @@ const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 /** The model's lowest thinking level, but never above the chat's (`cap`; null: thinking off). Some models list
  *  only one level in gg-core (high on Gemini), while the chat already runs them at low. */
 export function sideThinking(provider, model, cap) {
+  if (noReasoning(provider)) return undefined;
   const lowest = getLowestThinkingLevel(provider, model);
   if (!lowest || cap === null) return undefined;
   if (cap === undefined || !LEVELS.includes(cap)) return lowest;
