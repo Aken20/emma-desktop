@@ -349,7 +349,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Emma isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, fast = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, handsLead = () => 0, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Emma isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {}, fast = null }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -401,12 +401,19 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (line[0] !== '@') return;
       let ev;
       try { ev = JSON.parse(line.slice(1)); } catch { return; }
-      if (ev.ev === 'step') lastStep = { do: ev.do, at: Date.now() };
+      const lead = Number.isFinite(ev.lead) && ev.lead > 0 ? Math.min(ev.lead, 400) : 0;
+      if (ev.ev === 'step') lastStep = { do: ev.do, at: Date.now() + lead };
       if (ev.ev === 'borrow') ui({ kind: 'hands', borrow: true });
-      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}) } });
+      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}), ...(lead ? { lead, do: String(ev.do ?? '') } : {}) } });
     } : undefined;
+    // While the character comes over and touches each spot, the helper waits a moment for her before each step.
+    const wait = acting ? handsLead() : 0;
     let r;
-    try { r = await runHands(args, { timeout: 120_000, onLine, ...(kill ? { signal: kill } : {}) }); } finally { kill?.removeEventListener('abort', onStop); if (acting) ui({ kind: 'hands', on: false }); }
+    try { r = await runHands(args, { timeout: 120_000, onLine, ...(wait > 0 ? { env: { ...handsEnv(), ROAMIES_LEAD: String(wait) } } : {}), ...(kill ? { signal: kill } : {}) }); } finally {
+      kill?.removeEventListener('abort', onStop);
+      // missed: the run ended without doing what it was asked, so she must not look as if it worked.
+      if (acting) ui({ kind: 'hands', on: false, ...(wait > 0 && !kill?.aborted && !/"ok":\s*true/.test(String(r?.stdout ?? '').trim().split('\n').pop()) ? { missed: true } : {}) });
+    }
     if (kill?.aborted) {
       // Killed mid-run. A click that was under way may have left the mouse button held: let it go where that is
       // certain, else say so (handsstop.mjs).

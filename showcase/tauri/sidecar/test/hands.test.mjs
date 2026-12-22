@@ -23,6 +23,11 @@ if (a[0] === 'act' && JSON.parse(a[1]).app === 'HopTest') {
   console.error('not progress');
 }
 if (a[0] === 'act' && JSON.parse(a[1]).app === 'HoverTest') console.error('@' + JSON.stringify({ ev: 'step', i: 0, do: 'hover', label: 'Q3 report', bounds: [100, 200, 80, 24] }));
+// Waits for the character before each step that lands somewhere, when asked to (ROAMIES_LEAD).
+if (a[0] === 'act' && /^Lead/.test(JSON.parse(a[1]).app)) {
+  console.error('@' + JSON.stringify({ ev: 'step', i: 0, do: 'fill', label: 'Name', text: 'my secret words', bounds: [300, 400, 200, 30], ...(process.env.ROAMIES_LEAD ? { lead: +process.env.ROAMIES_LEAD } : {}) }));
+  if (JSON.parse(a[1]).app === 'LeadMiss') o = { ok: false, error: 'No such field.' };
+}
 if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact', role: 'button', bounds: [100, 100, 80, 24], window: win }] };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
 if (a[0] === 'front') { if (win.slowFront) { const t = Date.now(); while (Date.now() - t < 2000); } o = { ok: true, app: win.app, title: win.title, ...(win.url ? { url: win.url } : {}) }; }
@@ -94,6 +99,21 @@ assert.equal(calls().find((c) => c[0] === 'capture').length, 4, 'no preview thum
   seen.length = 0;
   await made.hands('ui', 'front');
   assert.deepEqual(seen, []);
+}
+
+// With Emma ready to come over, the helper is told to wait for her, the overlay hears what kind of step it is and how
+// long she has, and a run that did not work says so. Without her nothing waits. Still never what is typed.
+{
+  const seen = []; let lead = 330;
+  const made = createTools({ allowActions: () => true, handsLead: () => lead, ui: (m) => { if (m.kind === 'hands') seen.push(m); }, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
+  const fill = (app) => made.hands('act', JSON.stringify({ app, steps: [{ do: 'fill', field: 'Name', text: 'my secret words' }] })).catch(() => {});
+  await fill('LeadTest');
+  assert.deepEqual(seen, [{ kind: 'hands', on: true }, { kind: 'hands', step: { bounds: [300, 400, 200, 30], lead: 330, do: 'fill' } }, { kind: 'hands', on: false }]);
+  assert.ok(!JSON.stringify(seen).includes('secret'));
+  seen.length = 0; await fill('LeadMiss');
+  assert.deepEqual(seen.at(-1), { kind: 'hands', on: false, missed: true }, 'she must not look as if it worked');
+  seen.length = 0; lead = 0; await fill('LeadMiss');
+  assert.deepEqual(seen.slice(1), [{ kind: 'hands', step: { bounds: [300, 400, 200, 30] } }, { kind: 'hands', on: false }]);
 }
 
 // Hover: rests the pointer on a card so its hover-only ⋯ menu shows; the overlay's hand hops there without a tap.

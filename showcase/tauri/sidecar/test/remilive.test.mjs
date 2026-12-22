@@ -31,13 +31,14 @@ function fakeVRM({ noWebGL = false } = {}) {
   };
   return { V, log };
 }
-function page({ invoke, V = null, hidden = false } = {}) {
+function page({ invoke, V = null, hidden = false, store = {}, now = Date.now } = {}) {
+  const localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
   const calls = [], canvases = [];
   const document = { hidden, currentScript: { src: 'https://app.test/roamies/remi-live.js' }, head: { append() {} },
     createElement: (tag) => { const el = { tag, on: {}, addEventListener(t, f) { this.on[t] = f; } }; if (tag === 'canvas') canvases.push(el); return el; } };
   const window = { Roamie: { remi: { pose: (st) => ({ expr: st.feel === 'joy' ? 'happy' : 'neutral', speaking: st.mouth === 'talk1' }) } }, devicePixelRatio: 2, EmmaVRM: V };
   if (invoke) window.__TAURI__ = { core: { invoke: (...a) => { calls.push(a); return invoke(...a); } } };
-  vm.runInNewContext(src, { window, document, location: { href: 'https://app.test/desktop.html' }, performance, URL, Promise, Uint8Array, ArrayBuffer, Array, Math, Error, String });
+  vm.runInNewContext(src, { window, document, location: { href: 'https://app.test/desktop.html' }, performance, URL, localStorage, JSON, Date: { now }, Promise, Uint8Array, ArrayBuffer, Array, Math, Error, String });
   return { live: window.Roamie.remiLive, calls, canvases, document };
 }
 const model = () => new ArrayBuffer(4096);
@@ -68,6 +69,26 @@ const model = () => new ArrayBuffer(4096);
   p.live.frame({ t: 0 }, 44); await tick(); await tick(); await tick();
   assert.equal(p.live.state, 'off', 'WebGL cannot start: the stills'); assert.match(p.live.why, /WebGL/);
   assert.equal(p.live.frame({ t: 1 }, 44), null);
+}
+
+// ---- a model that froze the page three times running is left alone for a day; one that loads or fails cleanly is forgotten
+{
+  const store = {}, KEY = 'emma-model-tries', stuck = () => { const f = fakeVRM(); f.V.GLTFLoader = class { register() {} parse() {} }; return f.V; };
+  let now = 1e12; const go = async (V, buf = model) => { const p = page({ invoke: async () => buf(), V, store, now: () => now }); p.live.frame({ t: 0 }, 44); await tick(); await tick(); await tick(); return p; };
+  for (let i = 1; i <= 3; i++) { assert.equal((await go(stuck())).live.state, 'loading'); assert.equal(JSON.parse(store[KEY])[1], i); }
+  for (let i = 0; i < 2; i++) { const p = await go(fakeVRM().V); assert.equal(p.live.state, 'off'); assert.match(p.live.why, /did not finish loading/); assert.equal(JSON.parse(store[KEY])[1], 3, 'refusing it does not forget it'); }
+  assert.equal((await go(fakeVRM().V, () => new ArrayBuffer(5000))).live.state, 'ready', 'another file is tried'); assert.equal(store[KEY], undefined);
+  for (let i = 0; i < 3; i++) await go(stuck());
+  now += 25 * 36e5; assert.equal((await go(fakeVRM().V)).live.state, 'ready', 'and the same one again a day later'); assert.equal(store[KEY], undefined);
+}
+// An address inside the file is never followed.
+{
+  let rule = null; const f = fakeVRM(); f.V.GLTFLoader = class extends f.V.GLTFLoader { manager = { setURLModifier: (m) => { rule = m; } }; };
+  const p = page({ invoke: async () => model(), V: f.V }); p.live.frame({ t: 0 }, 44); await tick(); await tick(); await tick();
+  assert.equal(p.live.state, 'ready'); assert.equal(rule('blob:x/1'), 'blob:x/1'); assert.equal(rule('data:image/png;base64,AA'), 'data:image/png;base64,AA');
+  for (const u of ['https://example.com/a.png', 'http://127.0.0.1/x', 'a.png', 'file:///C:/x', '//host/x']) assert.equal(rule(u), 'data:,');
+  // At work (remi-body.js): the same model, never a second one, and back in the bust's pose after.
+  const b = p.live.body(); assert.ok(b.vrm && b.renderer && b.scene && b.gaze); assert.equal(p.calls.length, 1); b.gaze.position.x = 9; p.live.rest(); assert.equal(p.live.state, 'ready'); assert.notEqual(b.gaze.position.x, 9);
 }
 
 // ---- with the model: one narrow request, then her, at 30 frames a second at most
@@ -114,6 +135,7 @@ const model = () => new ArrayBuffer(4096);
 const remi = read('roamies/remi.js');
 assert.match(remi, /const live = small \? null : R\.remiLive\?\.frame\?\.\(st, r\);/);
 assert.match(remi, /const now = live \?\? pic\(kind, f\.now\)/);
+assert.match(remi, /const small = r < 30 \|\| !!st\.still/); assert.match(read('roamies/notch.js'), /jst\.still = true/, 'the capsule is always her still face, at any screen scale');
 // Only the desktop overlay loads it (the panel, the guide and the capsule show stills), after the look itself.
 assert.match(read('desktop.html'), /roamies\/remi\.js"><\/script>\s*<script src="roamies\/remi-live\.js">/);
 for (const pageName of ['panel/index.html', 'onboarding/index.html']) assert.ok(!read(pageName).includes('remi-live'), `${pageName} shows stills only`);
@@ -133,10 +155,11 @@ assert.match(cmd, /^async fn character_model\(window: WebviewWindow\) -> Result<
 assert.match(cmd, /if !is_overlay\(window\.label\(\)\) \{\s*return Err/, 'only an overlay window may ask');
 assert.match(cmd, /character_model_path\(&home, settings\.as_deref\(\)\)/);
 assert.match(cmd, /!meta\.is_file\(\) \|\| meta\.len\(\) == 0 \|\| meta\.len\(\) > CHARACTER_MODEL_MAX/);
-assert.equal((cmd.match(/std::fs::read\(/g) ?? []).length, 1, 'it reads that one file');
+assert.match(cmd, /std::fs::symlink_metadata\(&path\)/, 'the file itself, not what a link points at');
+assert.equal((cmd.match(/File::open\(/g) ?? []).length, 1, 'it opens that one file'); assert.match(cmd, /take\(f, CHARACTER_MODEL_MAX\)/); assert.ok(!/std::fs::read\(/.test(cmd));
 const where = rs.slice(rs.indexOf('fn character_model_path('), rs.indexOf('\n}\n', rs.indexOf('fn character_model_path(')));
 assert.match(where, /v\.get\("characterModel"\)/); assert.match(where, /home\.join\("Emma"\)\.join\("Character"\)\.join\("remi\.vrm"\)/);
-assert.match(where, /\(path\.is_absolute\(\) && is_vrm\)\.then_some\(path\)/, 'a full path to a .vrm file, or nothing');
+assert.match(where, /\(path\.is_absolute\(\) && is_vrm && !shown\.starts_with\([^)]*\)\)\.then_some\(path\)/, 'a full path to a .vrm file on this computer, or nothing');
 assert.match(rs, /generate_handler!\[[^\]]*\bcharacter_model\b/);
 assert.match(rs, /fn the_character_model_is_the_one_vrm_file_the_settings_name\(\)/, 'with its own Rust test');
 assert.match(read('tauri/sidecar/sidekick.mjs'), /characterModel: '',/, 'the setting has a default (empty: ~\/Emma\/Character\/remi.vrm)');

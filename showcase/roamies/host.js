@@ -216,6 +216,11 @@
   const capR = notchOn;
   const N = () => Roamie.notch;
   // With the capsule on, a Roamie still out by the cursor from before goes, so the two never show together (#165).
+  // Whether Emma can come over and touch what she works on: the sidecar has each step wait a moment for her only then.
+  // Said when it changes, and again at the start of each piece of work (the sidecar may have restarted meanwhile).
+  let bodyWas = false;
+  const bodyWord = (again = false) => { const ready = !!getAgent()?.hand?.canBody; if (again || ready !== bodyWas) { bodyWas = ready; send({ type: 'body', ready }); } };
+  setInterval(bodyWord, 3000);
   const sendRoamieAway = () => { const a = getAgent(); if (a?.visible && !responding) a.hide(); };
   if (Roamie.notch) Roamie.notch._busy = () => responding;
   const toolWords = (anim) => {
@@ -614,9 +619,12 @@
       if (m.step) {
         const [x, y, w, h] = m.step.bounds, o = Roamie.origin ?? { x: 0, y: 0 }, px = x + w / 2 - o.x, py = y + h / 2 - o.y;
         // A spot on another display isn't this overlay's to show.
-        if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
-      } else if (m.borrow) hand?.begin();
-      else { handsBusy = !!m.on; if (handsBusy) setHot(false); else hand?.end(); }
+        if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) {
+          const herself = m.step.lead > 0 && hand?.body?.({ x: x - o.x, y: y - o.y, w, h, do: m.step.do, lead: m.step.lead, hover: !!m.step.hover });
+          if (!herself) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
+        }
+      } else if (m.borrow) { if (!hand?.canBody) hand?.begin(); }
+      else { handsBusy = !!m.on; bodyWord(true); if (handsBusy) setHot(false); else hand?.end({ missed: !!m.missed }); }
       return;
     }
     // Launch (and the relaunch after an update): the capsule says hi when it's on, else the Roamie waves by the cursor.

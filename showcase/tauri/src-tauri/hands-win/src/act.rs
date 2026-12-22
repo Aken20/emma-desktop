@@ -95,6 +95,12 @@ pub fn wheel(x: f64, y: f64, dy: i32, dx: i32) {
     }
 }
 
+/// How long a step waits between saying where it lands and doing it, in ms (ROAMIES_LEAD, set by the sidecar while
+/// its character goes to each spot; 0 without it, and never more than 400).
+fn lead() -> u64 {
+    lead_of(std::env::var("ROAMIES_LEAD").ok().as_deref())
+}
+
 // ---------- borrowing the real cursor ----------
 
 struct Borrow {
@@ -244,6 +250,9 @@ impl Ctx {
         }
     }
 
+    /// Says where this step is about to land. With a lead (see `lead`), it then waits that long, so the character on
+    /// screen can get there and touch it at the moment it really happens. Whatever must still hold after the wait is
+    /// checked again by the step itself.
     fn emit_step(&self, what: &str, e: Option<&Node>, at: Option<(f64, f64)>, label: &str, text: Option<&str>) {
         let mut d = json!({ "ev": "step", "i": self.i, "do": what, "label": prefix(label, 60) });
         if let Some(f) = e.and_then(|e| live_rect(&e.el).or(e.r)) {
@@ -258,7 +267,14 @@ impl Ctx {
                 d["secure"] = true.into();
             }
         }
+        let wait = if d.get("bounds").is_some() { lead() } else { 0 };
+        if wait > 0 {
+            d["lead"] = wait.into();
+        }
         progress(d);
+        if wait > 0 {
+            ms(wait);
+        }
     }
 
     /// Puts the cursor in a field, replaces its text and reads back what it shows. A native field takes the value
@@ -528,10 +544,10 @@ impl Ctx {
                 };
                 let label = label_of(&info);
                 let pressing = what == "click" || what == "press_button";
-                self.emit_step(what, Some(&e), None, &label, if what == "set" { s_str(s, "text") } else { None });
                 if pressing && risky(&label) && !confirmed {
                     return Err(format!("Stopped before clicking \"{label}\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves."));
                 }
+                self.emit_step(what, Some(&e), None, &label, if what == "set" { s_str(s, "text") } else { None });
                 let or = |d: &str| if label.is_empty() { d.to_string() } else { label.clone() };
                 if what == "set" {
                     let text = s_str(s, "text").unwrap_or("");
@@ -634,6 +650,18 @@ impl Ctx {
                 let before = focus_el.as_ref().map(|f| value(&f.0));
                 let into = focus_el.as_ref().map(|f| empty_node(f.0.clone(), password));
                 self.emit_step("type", into.as_ref(), None, "", Some(text));
+                // The user may have gone elsewhere while the character was on her way: another app, or another field of
+                // this one (a password box, say), must not get the keys. A page that redrew its field still counts as it.
+                if lead() > 0 {
+                    let now = focused().filter(|f| f.1 == self.w.pid);
+                    let here = match (&focus_el, &now) {
+                        (Some(a), Some(b)) => same(&a.0, &b.0) || live_rect(&a.0).zip(live_rect(&b.0)).is_some_and(|(a, b)| a.intersects(&b)),
+                        (a, b) => a.is_none() && b.is_none(),
+                    };
+                    if !here || front_pid() != Some(self.w.pid) {
+                        return Err(format!("Step {n}: the cursor moved somewhere else just before typing, so nothing was typed in {}. Ask the user, then try again.", self.w.app));
+                    }
+                }
                 type_text(text);
                 // Typing the app dropped must stop here: a following Return would submit whatever the field held before.
                 if let (Some(f), Some(before)) = (&focus_el, before) {
@@ -716,10 +744,10 @@ impl Ctx {
                     return Err(format!("Step {n}: no dropdown called \"{name}\" here, or no option given. Check with read_window."));
                 };
                 let label = Some(label_of(&info)).filter(|l| !l.is_empty()).unwrap_or(name.clone());
-                self.emit_step("choose", Some(&e), None, &label, Some(&option));
                 if risky(&option) && !confirmed {
                     return Err(format!("Stopped before choosing \"{option}\": it could delete, pay, send or sign out, and the user hasn't said yes to that."));
                 }
+                self.emit_step("choose", Some(&e), None, &label, Some(&option));
                 if !expand(&e.el) {
                     self.activate(&e)?;
                 }
@@ -846,6 +874,15 @@ impl Ctx {
                 let global = s.get("global").and_then(Value::as_bool) == Some(true);
                 let (gx, gy) = if global { (x, y) } else { (self.w.r.x + x, self.w.r.y + y) };
                 self.emit_step("click_at", None, Some((gx, gy)), "", None);
+                if lead() > 0 {
+                    // Checked before the wait too, but another window may have come over the spot meanwhile.
+                    if let Some(name) = window_at(gx, gy).and_then(|u| hands_off(&u.exe)) {
+                        return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
+                    }
+                    if front_pid() != Some(self.w.pid) {
+                        return Err(format!("Step {n}: another app came to the front instead of {}, so nothing was clicked. Ask the user, then try again.", self.w.app));
+                    }
+                }
                 click(gx, gy);
                 self.done.push(format!("clicked at {},{}", x as i64, y as i64));
                 self.clicked_spot = true;

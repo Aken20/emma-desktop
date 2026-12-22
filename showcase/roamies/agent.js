@@ -278,8 +278,10 @@
       const dur = clamp(0.16 + d / 2600, 0.18, 0.5), c = [(x0 + x) / 2 - (y - y0) * 0.1, (y0 + y) / 2 + (x - x0) * 0.08];
       return penTween(dur, (u) => { const e = penEase(u); pen.tip = [(1 - e) ** 2 * x0 + 2 * (1 - e) * e * c[0] + e * e * x, (1 - e) ** 2 * y0 + 2 * (1 - e) * e * c[1] + e * e * y]; });
     };
-    const penRelease = () => { pen.held = false; pen.owner = null; pen.idle = null; for (const t of pen.tw) t.res(); pen.tw = []; if (m.drive === penDrive) m.drive = null; };
+    const penRelease = () => { if (hand.body) { hand.body = false; R.remiBody?.drop(); } pen.held = false; pen.owner = null; pen.idle = null; for (const t of pen.tw) t.res(); pen.tw = []; if (m.drive === penDrive) m.drive = null; };
     const penDrive = (dt) => {
+      // At work as herself: her tags and bubbles go with her head.
+      if (hand.body && R.remiBody?.head) { const [hx, hy] = R.remiBody.head, [ox, oy] = tipOff(); pen.tip = [hx - ox, hy - oy]; }
       const [ox, oy] = tipOff(), x = pen.tip[0] + ox, y = pen.tip[1] + oy;
       if (dt > 0) { m.vx = (x - m.x) / dt; m.vy = (y - m.y) / dt; }
       m.x = x; m.y = y; m.tx = x; m.ty = y; m.mode = 'rest'; m.rest = 1;
@@ -897,7 +899,36 @@
     // Working in another app (act_in_app): it turns into its cursor and blinks from spot to spot as the helper reports
     // them, then back beside the user's cursor. Held like a drawing's pen, so it no longer chases the real cursor when
     // a step borrows it. Clicks don't wait for it: when spots come faster than it hops, it skips to the newest one.
-    const hand = { want: false, took: false, next: null, running: null };
+    // Emma, with her live model here, comes over whole instead (remi-body.js): body is set while she is away from her
+    // disc, and pen.held keeps the disc from moving about meanwhile.
+    const hand = { want: false, took: false, next: null, running: null, body: false, from: null };
+    const canBody = () => k.look === 'remi' && !hand.running && (!pen.held || hand.body) && !!R.remiBody?.can();
+    const bodyStep = (s) => {
+      if (!canBody()) return false;
+      if (!hand.body) {
+        // From her disc when it is out; with the capsule on, or while she is hidden, from there and back to it.
+        const out = visible(), cap = !out && R.notch?.enabled ? [W / 2, SAFE.top + 34] : null, [x, y] = cap ?? [m.x, m.y];
+        if (!R.remiBody.start(x, y, k.userForm === 'default' ? 236 : 176)) return false;
+        hand.from = out ? null : [x, y];
+        if (b) close(b);
+        k.stopAct?.();
+        const [ox, oy] = tipOff();
+        pen.owner = 'hand'; pen.home = [station.x ?? m.x, station.y ?? m.y]; pen.follow = !!station.byCursor; pen.tip = [m.x - ox, m.y - oy]; pen.held = true;
+        fol.on = false; station.moving = station.rush = false; m.drive = penDrive; hand.body = true;
+        if (out) presence.summoned = true;
+      }
+      R.remiBody.step(s);
+      return true;
+    };
+    const bodyEnd = async (missed) => {
+      const [hx, hy] = hand.from ?? penHome();
+      if (!(await R.remiBody.end(hx, hy, { missed })) || !hand.body) return; // another step came: she is still at it
+      penRelease();
+      if (hand.from) return; // she had no disc out: nothing to put back
+      api.place(hx, hy);
+      if (pen.follow && presence.ptr) station.byCursor = presence.ptr.slice();
+      presence.lastActive = now;
+    };
     const handHolds = () => pen.held && pen.owner === 'hand';
     const handRun = async () => {
       for (;;) {
@@ -1032,7 +1063,11 @@
       hand: {
         begin() { if (!hand.want) { hand.want = true; handKick(); } },
         at(x, y, { tap = true } = {}) { if (hand.want) { hand.next = [x, y, tap]; handKick(); } },
-        end() { hand.want = false; hand.took = false; hand.next = null; return handKick(); },
+        end({ missed = false } = {}) { hand.want = false; hand.took = false; hand.next = null; return hand.body ? bodyEnd(missed) : handKick(); },
+        // As herself: goes to a step ({ x, y, w, h, do, lead, hover }, overlay px) and touches it when lead ms are up.
+        // False when she can't come (no live model, another look, a drawing going on), and then the above is used.
+        body: (s) => bodyStep(s),
+        get canBody() { return canBody(); },
       },
       // Make (x, y) home and move there now, e.g. to restore where the user last left it.
       place: (x, y) => {
@@ -1159,6 +1194,7 @@
       busy: () => !!(b || tool || pen.held),
       // Held as the pen: clicks go through it to the app underneath (it may be parked right on the thing to click).
       ghost: () => pen.held,
+      away: () => hand.body && !!R.remiBody?.active,
       // A bubble is up: emotes keep their gestures but drop icons and particles, so the text stays readable.
       calm: () => !!(b && !b.closing),
       hit: (x, y) => hitBubble(b, x, y),

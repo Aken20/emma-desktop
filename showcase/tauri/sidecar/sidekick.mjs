@@ -131,6 +131,7 @@ const DEFAULTS = {
   provider: null, model: null, sound: true, allowActions: false, skipAllow: false, voice: true,
   heavy: { code: '', computer: '', web: '', draw: '', agents: '' }, // hybrid models: a model for each kind of heavy job ('provider:model'), '' = the default model (route.mjs)
   hybrid: false, // the master switch for hybrid models (a model per kind of job, or named in a request)
+  comeOver: true, // Emma leaves her disc and touches what she works on, when her live model is on this computer
   fastHands: false, // Fast hands (fasthands.mjs): TypeSafe's Jev picks the on-screen control for each step of fast_act
   fastSight: false, // with Fast hands: Jev may also be sent a picture of the window, for a control that isn't listed
   subagents: false, // the master switch for subagents: specialists the chat hands background work to (subagents.mjs)
@@ -702,6 +703,10 @@ const userName = (() => {
 // ---------- tools ----------
 // The open request's voice, if replies are spoken: draw's beat lines are said on it, in order with the reply.
 let turnVoice = null;
+// Emma comes over and touches what she works on (roamies/remi-body.js): the overlay says when she can, and each step
+// then waits this long, so her finger and the real click land together.
+const HANDS_LEAD = 330;
+let bodyReady = false;
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
@@ -713,6 +718,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   showList: () => showList({ seconds: 20 }),
   fmtWhen: (ms) => fmtWhen(ms),
   onPlan: (args) => trail.plan(args),
+  handsLead: () => (config.comeOver !== false && bodyReady ? HANDS_LEAD : 0),
   fast: { on: () => !!config.fastHands, sight: () => !!config.fastHands && !!config.fastSight, key: () => typesafeKey, plan: checklist(() => trail) },
   watchClicks: (on) => send({ type: 'watch_clicks', on: !!on }),
   onInkGone: (why) => { inkGone = true; logLine('ink_gone', { why }); },
@@ -2498,7 +2504,7 @@ function panelState() {
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? 'classic', looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
-    size: sizeNow(), sizes: SIZES,
+    size: sizeNow(), sizes: SIZES, comeOver: (config.look ?? 'classic') === 'remi' && HANDS_OK && process.platform === 'win32' ? config.comeOver !== false : null,
     replies: VOICE_ON() ? 'voice' : 'text', keepReplies: !!config.keepReplies, tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishLongModel: config.fishLongModel, fishLongAfter: config.fishLongAfter, fishLongAfters: FISH_LONG_AFTERS, fishLongApp: !!config.fishLongApp, fishVoice: config.fishVoices?.[config.look] ?? null, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
@@ -2888,6 +2894,9 @@ async function onMenu(id, via) {
   } else if (id === 'skipallow') {
     config.skipAllow = !config.skipAllow; saveConfig(); menu();
     say(config.skipAllow ? "I'll go ahead without asking Allow first. Turn it off any time on the General page." : "I'll ask before risky steps again.", config.skipAllow ? 'determined' : 'happy');
+  } else if (id === 'comeover') {
+    config.comeOver = config.comeOver === false; saveConfig(); menu();
+    say(config.comeOver ? "I'll come over and touch what I work on." : "I'll stay in my place while I work.", 'happy');
   } else if (id === 'fasthands') {
     // Off also turns the picture switch off, so switching it on again later never sends pictures by surprise.
     config.fastHands = !config.fastHands; if (!config.fastHands) config.fastSight = false; saveConfig(); agentStale = true; menu();
@@ -3141,6 +3150,7 @@ async function onGuide(m) {
 createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
+  if (m.type === 'body') { bodyReady = m.ready === true; return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_ask') panelAsk(m);
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }

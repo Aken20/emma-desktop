@@ -28,7 +28,7 @@ const MID_CLICK_MS = 300;
 const MAY_CLICK = new Set(['click', 'click_text', 'choose', 'press_button', 'fill']);
 
 /** Call after the helper was killed during an `act`. last: the step the helper last said it began ({ do, at: ms })
- *  or null; killedAt: when Stop came (ms). fake: the helper is a test's script, which sends no input.
+ *  or null (at: after the wait the helper leaves for the character, when there is one); killedAt: when Stop came (ms). fake: the helper is a test's script, which sends no input.
  *  → { held }: true when a mouse button may be held and nothing here could settle it, so the person should be told
  *  that clicking once clears it. Never throws.
  *
@@ -37,6 +37,8 @@ const MAY_CLICK = new Set(['click', 'click_text', 'choose', 'press_button', 'fil
  *  second later), so it is never touched; for the other clicking steps the person is told instead. */
 export async function afterKill({ platform = process.platform, fake = false, last = null, killedAt = Date.now(), runner = runQuiet } = {}) {
   if (!killsOnStop(platform) || !last) return { held: false };
+  // Stopped while the character was still on her way (last.at is when the step really acts): nothing was pressed yet.
+  if (killedAt < last.at) return { held: false };
   if (MAY_CLICK.has(last.do)) return { held: true };
   if (last.do !== 'click_at' || killedAt - last.at > MID_CLICK_MS) return { held: false };
   if (fake) return { held: true };

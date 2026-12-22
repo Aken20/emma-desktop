@@ -546,6 +546,7 @@ console.log('safety loophole tests: passed');
 {
   const H = '/Users/k', WH = 'C:\\Users\\ken';
   assert.equal(checkWrite('~/Emma/Data/settings.json', H).level, BLOCK);
+  assert.equal(checkWrite('~/Emma/Character/remi.vrm', H).level, BLOCK, 'her character model is the user\'s own file');
   assert.equal(checkWrite('/Users/k/roamies/data/memory.json', H).level, BLOCK, 'any case');
   assert.equal(checkWrite('C:\\Users\\ken\\Emma\\Data\\settings.json', WH).level, BLOCK, 'on Windows too');
   assert.equal(classifyCommand('echo {} > ~/Emma/Data/settings.json', H, { exists: () => false }).level, BLOCK);

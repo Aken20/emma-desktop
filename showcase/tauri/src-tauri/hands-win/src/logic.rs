@@ -821,8 +821,14 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("an OCR phrase spans its words", ocr_matches(&line, "open now") == vec![Rect::new(150.0, 0.0, 80.0, 12.0)]),
         ("one character is cut from its word, case and all", ocr_matches(&line, "O") == vec![Rect::new(150.0, 0.0, 10.0, 12.0)]),
         ("the item below the anchor wins", nearest_after(&Rect::new(0.0, 100.0, 50.0, 10.0), &[Rect::new(0.0, 50.0, 20.0, 10.0), Rect::new(0.0, 130.0, 20.0, 10.0), Rect::new(0.0, 300.0, 20.0, 10.0)]) == Some(1)),
+        ("the wait before a step is short, and none unless asked for", [None, Some(""), Some("abc"), Some("-5"), Some("3.5")].iter().all(|v| lead_of(*v) == 0) && lead_of(Some("330")) == 330 && lead_of(Some("60000")) == 400),
         ("long scrolled-off text keeps its start and end", offscreen_text((0..50).map(|i| (i as f64, format!("line number {i}"))).collect(), 100).last().map(String::as_str) == Some("line number 49")),
     ]
+}
+
+/// ROAMIES_LEAD as milliseconds: a whole number, at most 400; anything else is no wait.
+pub fn lead_of(v: Option<&str>) -> u64 {
+    v.and_then(|v| v.trim().parse::<u64>().ok()).map_or(0, |n| n.min(400))
 }
 
 #[cfg(test)]

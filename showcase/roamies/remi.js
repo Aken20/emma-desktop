@@ -81,7 +81,8 @@
     ctx.restore();
   }
   function draw(ctx, cx, cy, r, st) {
-    const small = r < 30, kind = small ? 'face' : 'bust', p = pose(st), f = fadeFor(ctx, p.key, st);
+    // still: a small copy of her elsewhere (the capsule), which is always the face picture, whatever the screen's scale.
+    const small = r < 30 || !!st.still, kind = small ? 'face' : 'bust', p = pose(st), f = fadeFor(ctx, p.key, st);
     warm(kind);
     disc(ctx, cx, cy, r);
     // Live, when her model is on this computer (remi-live.js): the same frame, drawn fresh. Else the stills.

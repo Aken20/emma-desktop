@@ -954,13 +954,15 @@
             ctx.save();
             ctx.translate(bx, by - mx.lift); ctx.rotate(mx.rot); ctx.scale(Math.max(mx.sx, 0.0001), Math.max(mx.sy, 0.0001)); ctx.translate(-bx, -by);
           }
-          if (vector && (!crt || crt.sx > .01)) {
+          // away: she is at work elsewhere on the screen, whole (remi-body.js), so her disc isn't here.
+          const away = !!plug?.away?.();
+          if (vector && !away && (!crt || crt.sx > .01)) {
             if (!env.transparent) ctx.drawImage(off, sx, sy, sw, sh, X, Y, DW, DH);
             drawLook(bx, by, env, ctx);
             drawHands(bx, by, ctx);
           }
           if (glide && vector) ctx.translate(bx - Math.round(bx/P)*P, by - Math.round(by/P)*P);
-          if ((!vector || env.transparent) && (!crt || crt.sx > 0.01)) ctx.drawImage(off, sx, sy, sw, sh, X, Y, DW, DH);
+          if (!away && (!vector || env.transparent) && (!crt || crt.sx > 0.01)) ctx.drawImage(off, sx, sy, sw, sh, X, Y, DW, DH);
           if (crt && crt.flash > 0.01 && crt.sx > 0.01) {
             // over-exposed tube warming up / cooling down
             ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = crt.flash * 0.85;

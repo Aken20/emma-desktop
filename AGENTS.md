@@ -58,6 +58,10 @@ stopping the release; `latest.json` lists Linux only when its AppImage is there.
   the still pictures in `showcase/roamies/emma/` ship. The shell hands the page that one file from `~/Emma/Character/`
   (`character_model` in `main.rs`), and nothing else may be read that way (`test/remi.test.mjs`, `test/remilive.test.mjs`).
 
+- While Emma works in an app she comes over whole (`showcase/roamies/remi-body.js`) and touches each spot as it is really
+  pressed: the hands helper announces a step, waits `ROAMIES_LEAD` ms (set only while the overlay says she can come), checks
+  its target again, then acts. She never shows a touch the helper didn't announce, and a run that failed ends with her sorry.
+
 - CI lives in `.github/workflows/ci.yml` and must stay green.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.

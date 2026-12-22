@@ -365,7 +365,9 @@ fn character_model_path(home: &std::path::Path, settings: Option<&str>) -> Optio
         .and_then(|v| v.get("characterModel").and_then(|p| p.as_str()).map(str::trim).filter(|p| !p.is_empty()).map(PathBuf::from));
     let path = set.unwrap_or_else(|| home.join("Emma").join("Character").join("remi.vrm"));
     let is_vrm = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("vrm"));
-    (path.is_absolute() && is_vrm).then_some(path)
+    // A place on this computer: never a network share or a device path, which start with two slashes.
+    let shown = path.to_string_lossy().replace('/', "\\");
+    (path.is_absolute() && is_vrm && !shown.starts_with("\\\\")).then_some(path)
 }
 
 /// Emma's character model, for the overlay to draw her live (roamies/remi-live.js). This is the one file the page
@@ -380,11 +382,14 @@ async fn character_model(window: WebviewWindow) -> Result<tauri::ipc::Response, 
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or_else(|| "no home folder".to_string())?;
     let settings = std::fs::read_to_string(home.join("Emma").join("Data").join("settings.json")).ok();
     let path = character_model_path(&home, settings.as_deref()).ok_or_else(|| "the character model must be a full path to a .vrm file".to_string())?;
-    let meta = std::fs::metadata(&path).map_err(|_| "no character model on this computer".to_string())?;
+    // The file itself, never what a link of that name points at.
+    let meta = std::fs::symlink_metadata(&path).map_err(|_| "no character model on this computer".to_string())?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > CHARACTER_MODEL_MAX {
         return Err("the character model is not a file of a usable size".into());
     }
-    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|_| "the character model could not be read".to_string())
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    let read = std::fs::File::open(&path).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, CHARACTER_MODEL_MAX), &mut bytes));
+    read.map(|_| tauri::ipc::Response::new(bytes)).map_err(|_| "the character model could not be read".to_string())
 }
 
 /// Linux: the parts of this overlay that take clicks, as [x, y, w, h, …] in CSS px (host.js). Everything else
@@ -2438,6 +2443,12 @@ mod tests {
         let other = home.join("Models").join("Her.VRM");
         let set = serde_json::json!({ "characterModel": other.to_str().unwrap() }).to_string();
         assert_eq!(character_model_path(&home, Some(&set)), Some(other), "a full path to a .vrm, any case");
+        // Never a network share or a device path, however it is written.
+        #[cfg(windows)]
+        for far in [r"\\host\share\remi.vrm", "//host/share/remi.vrm", r"\\?\C:\Users\ada\remi.vrm", r"\\.\C:\remi.vrm"] {
+            let set = serde_json::json!({ "characterModel": far }).to_string();
+            assert_eq!(character_model_path(&home, Some(&set)), None, "{far}");
+        }
         // Never any other kind of file, and never a path relative to wherever the app runs.
         for bad in [home.join(".ssh").join("id_rsa"), home.join("Emma").join("Data").join("settings.json"), home.join("model.vrm.txt"), std::path::PathBuf::from("remi.vrm"), std::path::PathBuf::from("../remi.vrm")] {
             let set = serde_json::json!({ "characterModel": bad.to_str().unwrap() }).to_string();

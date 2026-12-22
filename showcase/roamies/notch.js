@@ -495,7 +495,7 @@
     jst.happy = st.mode === 'done' ? 0.6 : 0;
     jst.mouth = playing ? (jst.voice > 0.35 ? 'talk2' : jst.voice > 0.08 ? 'talk1' : null) : st.mode === 'error' ? 'frown' : null;
     jst.brow = st.mode === 'think' || st.mode === 'tool' ? 'raised' : null;
-    jst.reduced = reduced(); jst.spin ??= 0; jst.open = !jst.reduced && jst.t % 4.2 < .12 ? 0 : 1;
+    jst.still = true; jst.reduced = reduced(); jst.spin ??= 0; jst.open = !jst.reduced && jst.t % 4.2 < .12 ? 0 : 1;
     const look = R.people?.[st.look] || (st.look === 'classic' ? R.classic : R.jarvis);
     const center = globe.width / 2;
     look?.body({ ctx: gctx }, center, center, center * .94, jst);

@@ -9,7 +9,9 @@
 //
 // It asks for nothing until the look is first drawn at full size, draws only when the kit asks for a frame (so a
 // hidden or idle overlay costs nothing), at 30 frames a second at most. No model, no WebGL, a lost context or any
-// error: frame() answers null from then on and the stills show, as they do everywhere else.
+// error: frame() answers null from then on and the stills show, as they do everywhere else. A model whose loading
+// didn't finish three times running (it froze the page) isn't tried again for a day, or until the file changes.
+// While she works on something, remi-body.js borrows the same model, whole, through body(); rest() puts her back.
 // API: Roamie.remiLive.frame(st, radius) → a canvas to draw (square, the bust's frame), or null. .state: 'idle' |
 // 'loading' | 'ready' | 'off'.
 (() => {
@@ -24,6 +26,9 @@
   const FEELINGS = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  // Loads that began and never ended, for a model of this size: [size, times, when last]. Local to this computer.
+  const TRIED = 'emma-model-tries';
+  const tries = (set) => { try { if (set === undefined) return JSON.parse(localStorage.getItem(TRIED) ?? 'null'); if (set) localStorage.setItem(TRIED, JSON.stringify(set)); else localStorage.removeItem(TRIED); } catch {} return null; };
   const live = { state: 'idle', why: null };
   let V = null, renderer = null, scene = null, camera = null, vrm = null, gaze = null, bones = null;
   let lastT = null, lastDraw = -1, px = 0, head = { yaw: POSE.headYaw, pitch: POSE.headPitch }, mouth = 0;
@@ -40,7 +45,7 @@
   });
 
   async function start() {
-    live.state = 'loading';
+    live.state = 'loading'; let began = false;
     try {
       const call = invoke();
       if (!call) throw new Error('no shell');
@@ -48,16 +53,22 @@
       const bytes = await call('character_model');
       const buffer = bytes instanceof ArrayBuffer ? bytes : bytes?.buffer instanceof ArrayBuffer ? bytes.buffer : Array.isArray(bytes) ? new Uint8Array(bytes).buffer : null;
       if (!buffer || buffer.byteLength < 1024) throw new Error('no model');
+      const before = tries(), n = before?.[0] === buffer.byteLength && Date.now() - before[2] < 864e5 ? before[1] : 0;
+      if (n >= 3) throw new Error('this model did not finish loading before');
+      tries([buffer.byteLength, n + 1, Date.now()]); began = true;
       await script(new URL('vendor/three-vrm.js', here || location.href).href);
       V = window.EmmaVRM;
       const loader = new V.GLTFLoader();
+      // Everything she needs is inside the one file: an address in it is never followed.
+      loader.manager?.setURLModifier?.((u) => (/^(?:blob|data):/i.test(u) ? u : 'data:,'));
       loader.register((p) => new V.VRMLoaderPlugin(p));
       const gltf = await new Promise((ok, bad) => loader.parse(buffer, '', ok, bad));
       vrm = gltf.userData.vrm;
       if (!vrm?.humanoid) throw new Error('not a VRM character');
       build();
       live.state = 'ready';
-    } catch (e) { off(e); }
+      tries(null);
+    } catch (e) { if (began) tries(null); off(e); }
   }
 
   function build() {
@@ -77,17 +88,8 @@
     vrm.scene.traverse((o) => { o.frustumCulled = false; });
     scene.add(vrm.scene);
     const h = vrm.humanoid, bone = (n) => h.getNormalizedBoneNode(n);
-    h.resetNormalizedPose();
-    // Arms down from the T pose, relaxed.
-    const L = bone('leftUpperArm'), Rt = bone('rightUpperArm'), LL = bone('leftLowerArm'), RL = bone('rightLowerArm');
-    if (L) L.rotation.z = -1.22; if (Rt) Rt.rotation.z = 1.22; if (LL) LL.rotation.y = -0.15; if (RL) RL.rotation.y = 0.15;
-    vrm.scene.rotation.y = POSE.yaw;
     bones = { neck: bone('neck'), head: bone('head'), chest: bone('upperChest') ?? bone('chest') ?? bone('spine') };
-    turn(POSE.headYaw, POSE.headPitch);
-    // Let her hair and sleeves settle into the pose before the first picture.
-    vrm.update(0); vrm.scene.updateMatrixWorld(true); vrm.springBoneManager?.reset();
-    for (let i = 0; i < 90; i++) vrm.update(1 / 60);
-    vrm.scene.updateMatrixWorld(true);
+    stand(90);
     // Head and shoulders, framed as the stills are.
     const hp = new V.Vector3(), np = new V.Vector3();
     h.getRawBoneNode('head').getWorldPosition(hp); (h.getRawBoneNode('neck') ?? h.getRawBoneNode('head')).getWorldPosition(np);
@@ -98,6 +100,19 @@
     gaze = new V.Object3D(); gaze.position.copy(camera.position); scene.add(gaze);
     gaze.home = camera.position.clone();
     if (vrm.lookAt) vrm.lookAt.target = gaze;
+  }
+  // Her standing pose for the bust: arms down from the T pose, relaxed, and her hair and sleeves given a moment to
+  // settle into it.
+  function stand(settle) {
+    const h = vrm.humanoid, bone = (n) => h.getNormalizedBoneNode(n);
+    h.resetNormalizedPose();
+    const L = bone('leftUpperArm'), Rt = bone('rightUpperArm'), LL = bone('leftLowerArm'), RL = bone('rightLowerArm');
+    if (L) L.rotation.z = -1.22; if (Rt) Rt.rotation.z = 1.22; if (LL) LL.rotation.y = -0.15; if (RL) RL.rotation.y = 0.15;
+    vrm.scene.rotation.y = POSE.yaw;
+    turn(POSE.headYaw, POSE.headPitch);
+    vrm.update(0); vrm.scene.updateMatrixWorld(true); vrm.springBoneManager?.reset();
+    for (let i = 0; i < settle; i++) vrm.update(1 / 60);
+    vrm.scene.updateMatrixWorld(true);
   }
   function turn(yaw, pitch) {
     const { neck, head: hd } = bones;
@@ -144,5 +159,13 @@
       return renderer.domElement;
     } catch (e) { off(e); return null; }
   };
+  // For remi-body.js: starts the load if nothing has yet, and hands over the model once it is there (null until then,
+  // or for good without one). rest() is owed afterwards: it puts her back in the bust's pose.
+  live.body = () => {
+    if (live.state === 'idle') start();
+    return live.state === 'ready' ? { V, vrm, renderer, scene, gaze } : null;
+  };
+  live.rest = () => { if (live.state !== 'ready') return; try { stand(20); gaze.position.copy(gaze.home); px = 0; lastT = null; lastDraw = -1; } catch (e) { off(e); } };
+  live.fail = off;
   R.remiLive = live;
 })();
